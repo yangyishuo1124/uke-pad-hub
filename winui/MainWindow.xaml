@@ -1,0 +1,124 @@
+<Window x:Class="UkePadHub.MainWindow"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    Title="小米平板 7 控制台">
+    <Grid x:Name="Root">
+        <Grid.Resources>
+            <Style x:Key="Card" TargetType="Border">
+                <Setter Property="Background" Value="{ThemeResource CardBackgroundFillColorDefaultBrush}"/>
+                <Setter Property="BorderBrush" Value="{ThemeResource CardStrokeColorDefaultBrush}"/>
+                <Setter Property="BorderThickness" Value="1"/>
+                <Setter Property="CornerRadius" Value="8"/>
+                <Setter Property="Padding" Value="20"/>
+            </Style>
+        </Grid.Resources>
+        <NavigationView x:Name="Navigation" PaneTitle="小米平板 7" PaneDisplayMode="Auto"
+                        IsBackButtonVisible="Collapsed" IsSettingsVisible="False"
+                        SelectionChanged="Navigate">
+            <NavigationView.MenuItems>
+                <NavigationViewItem x:Name="BatteryItem" Content="电池与充电" Tag="battery" ><NavigationViewItem.Icon><FontIcon Glyph="&#xE850;" /></NavigationViewItem.Icon></NavigationViewItem>
+                <NavigationViewItem Content="手写笔" Tag="pen" ><NavigationViewItem.Icon><FontIcon Glyph="&#xE70F;" /></NavigationViewItem.Icon></NavigationViewItem>
+                <NavigationViewItem Content="键盘快捷键" Tag="keyboard" ><NavigationViewItem.Icon><FontIcon Glyph="&#xE765;" /></NavigationViewItem.Icon></NavigationViewItem>
+                <NavigationViewItem Content="设备状态" Tag="diagnostics" ><NavigationViewItem.Icon><FontIcon Glyph="&#xE9D9;" /></NavigationViewItem.Icon></NavigationViewItem>
+                <NavigationViewItem Content="红外" Tag="ir" ><NavigationViewItem.Icon><FontIcon Glyph="&#xE957;" /></NavigationViewItem.Icon></NavigationViewItem>
+            </NavigationView.MenuItems>
+            <ScrollViewer x:Name="PageScroll" HorizontalScrollMode="Disabled" VerticalScrollBarVisibility="Auto">
+                <StackPanel MaxWidth="850" Padding="28,24,28,36" Spacing="16" HorizontalAlignment="Stretch">
+                    <TextBlock x:Name="PageTitle" Text="电池与充电" Style="{StaticResource TitleTextBlockStyle}" />
+                    <InfoBar x:Name="Feedback" IsClosable="True" />
+                    <StackPanel x:Name="BatteryPage" Spacing="12">
+                        <Border Style="{StaticResource Card}">
+                            <StackPanel Spacing="10">
+                                <TextBlock Text="平板电量" Style="{StaticResource SubtitleTextBlockStyle}" />
+                                <TextBlock x:Name="BatteryPercent" Text="—" Style="{StaticResource TitleLargeTextBlockStyle}" />
+                                <ProgressBar x:Name="BatteryBar" Minimum="0" Maximum="100" />
+                                <TextBlock x:Name="BatterySummary" Text="正在读取电池状态…" TextWrapping="Wrap" />
+                            </StackPanel>
+                        </Border>
+                        <Border Style="{StaticResource Card}">
+                            <StackPanel Spacing="12">
+                                <TextBlock Text="充电设置" Style="{StaticResource SubtitleTextBlockStyle}" />
+                                <TextBlock x:Name="ChargeProtocol" Text="充电协议 · 正在读取…" TextWrapping="Wrap" />
+                                <ComboBox x:Name="ChargeSpeed" Header="充电模式" SelectedIndex="1" MinWidth="180">
+                                    <x:String>低温慢充</x:String><x:String>原厂智能快充</x:String><x:String>极速快充</x:String>
+                                </ComboBox>
+                                <ComboBox x:Name="ChargeCap" Header="充电上限" SelectedIndex="0" MinWidth="180">
+                                    <x:String>不限制</x:String><x:String>80%</x:String><x:String>90%</x:String>
+                                </ComboBox>
+                                <Button x:Name="ApplyCharge" Content="应用充电设置" Style="{StaticResource AccentButtonStyle}" Click="SaveCharge" />
+                            </StackPanel>
+                        </Border>
+                    </StackPanel>
+                    <StackPanel x:Name="PenPage" Spacing="12" Visibility="Collapsed">
+                        <Border Style="{StaticResource Card}">
+                            <StackPanel Spacing="10">
+                                <TextBlock x:Name="PenName" Text="正在读取手写笔…" Style="{StaticResource SubtitleTextBlockStyle}" />
+                                <TextBlock x:Name="PenStatus" TextWrapping="Wrap" />
+                                <TextBlock x:Name="PenPower" Text="电量未知" />
+                                <ProgressBar x:Name="PenBar" Minimum="0" Maximum="100" Visibility="Collapsed" />
+                                <TextBlock x:Name="PenHelperHint" TextWrapping="Wrap" />
+                                <Button x:Name="StartPenHelpers" Content="启动笔助手" Click="StartPenHelpersClicked" Visibility="Collapsed" />
+                                <Button x:Name="BluetoothSettings" Content="打开蓝牙设置" Click="OpenBluetoothSettings" Visibility="Collapsed" />
+                                <Button x:Name="FindPen" Content="查找触控笔" Click="FindPenClicked" Visibility="Collapsed" />
+                            </StackPanel>
+                        </Border>
+                        <Border Style="{StaticResource Card}">
+                            <StackPanel Spacing="14">
+                                <ComboBox x:Name="PenProfile" Header="设置型号" SelectionChanged="PenProfileChanged" SelectedIndex="0" MinWidth="180">
+                                    <x:String>自动识别</x:String><x:String>焦点触控笔</x:String><x:String>焦点触控笔 Pro</x:String>
+                                </ComboBox>
+                                <TextBlock x:Name="PenProfileHint" Text="连接手写笔或手动选择型号。" TextWrapping="Wrap" />
+                                <StackPanel x:Name="PenSettings" Spacing="14" Visibility="Collapsed">
+                                    <ToggleSwitch x:Name="PenMapping" Header="手写笔快捷动作" />
+                                    <StackPanel x:Name="ProSettings" Spacing="10" Visibility="Collapsed">
+                                        <ToggleSwitch x:Name="SqueezeEnabled" Header="轻捏手势" />
+                                        <Slider x:Name="SqueezeLevel" Header="轻捏灵敏度" Minimum="0" Maximum="4" StepFrequency="1" />
+                                        <Slider x:Name="HapticLevel" Header="触觉反馈强度" Minimum="0" Maximum="5" StepFrequency="1" />
+                                        <ComboBox x:Name="WritingTexture" Header="书写质感">
+                                            <x:String>关闭</x:String><x:String>铅笔</x:String><x:String>橡皮</x:String><x:String>圆珠笔</x:String><x:String>钢笔</x:String>
+                                        </ComboBox>
+                                        <ToggleSwitch x:Name="DoubleTap" Header="双击手势" />
+                                        <ToggleSwitch x:Name="Slide" Header="上下滑手势" />
+                                    </StackPanel>
+                                    <StackPanel x:Name="PenActions" Spacing="10" />
+                                    <Button Content="保存手写笔设置" Style="{StaticResource AccentButtonStyle}" Click="SavePen" />
+                                </StackPanel>
+                            </StackPanel>
+                        </Border>
+                    </StackPanel>
+                    <StackPanel x:Name="KeyboardPage" Spacing="12" Visibility="Collapsed">
+                        <Border Style="{StaticResource Card}">
+                            <StackPanel Spacing="8">
+                                <ToggleSwitch x:Name="KeyboardEnabled" Header="全局键盘快捷键" Toggled="KeyboardToggled"/>
+                                <TextBlock Text="默认用 Win + Ctrl + ↑ / ↓ 调整磁吸键盘背光。自定义规则也适用于外接键盘。" TextWrapping="Wrap" />
+                            </StackPanel>
+                        </Border>
+                        <Border Style="{StaticResource Card}">
+                            <StackPanel Spacing="12">
+                                <TextBlock Text="快捷键规则" Style="{StaticResource SubtitleTextBlockStyle}" />
+                                <ListView x:Name="RuleList" SelectionMode="Single" MaxHeight="340" />
+                                <StackPanel Orientation="Horizontal" Spacing="8">
+                                    <Button Content="添加" Style="{StaticResource AccentButtonStyle}" Click="AddRule" />
+                                    <Button Content="启用／停用" Click="ToggleRule" />
+                                    <Button Content="删除" Click="DeleteRule" />
+                                </StackPanel>
+                            </StackPanel>
+                        </Border>
+                    </StackPanel>
+                    <StackPanel x:Name="DiagnosticsPage" Spacing="12" Visibility="Collapsed">
+                        <Border Style="{StaticResource Card}"><StackPanel x:Name="DiagnosticsRows" Spacing="16" /></Border>
+                    </StackPanel>
+                    <StackPanel x:Name="IrPage" Spacing="12" Visibility="Collapsed">
+                        <Border Style="{StaticResource Card}">
+                            <StackPanel Spacing="12">
+                                <TextBlock Text="红外发射器" Style="{StaticResource SubtitleTextBlockStyle}" />
+                                <TextBlock Text="发射一个固定的 NEC 测试码，验证红外发射器。" TextWrapping="Wrap" />
+                                <Button x:Name="IrTest" Content="发射测试码" Click="SendIr" />
+                            </StackPanel>
+                        </Border>
+                    </StackPanel>
+                </StackPanel>
+            </ScrollViewer>
+        </NavigationView>
+    </Grid>
+</Window>
