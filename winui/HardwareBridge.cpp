@@ -7,7 +7,7 @@ struct HubSnapshot {
     int PenKind, PenConnected, PenBattery, DockKnown, Docked, DockBattery;
     int PogoKnown, Pogo, KeyboardReady, KeyboardAuth, TabletHall, KeyboardSuppressed;
     int TemperatureKnown, Cpu, Gpu, Ddr, PenRadioRunning, PenDriverReady;
-    int ChargeProtocol;
+    int ChargeProtocol, AdapterMv, AdapterMa, DockMismatch, RateMw;
 };
 
 extern "C" __declspec(dllexport) void HubRead(HubSnapshot *out) noexcept
@@ -21,7 +21,7 @@ extern "C" __declspec(dllexport) void HubRead(HubSnapshot *out) noexcept
             t.penBleConnected, t.penBleBattPct, t.penDockKnown, t.penDocked, t.penDockSoc,
             t.pogoStatusKnown, t.pogoRawStatus, t.keyboardReady, t.keyboardAuth, t.tabletMode,
             t.keyboardSuppressed, t.tsensCount, t.cpuTempMilliC, t.gpuTempMilliC, t.ddrTempMilliC, t.penRadioRunning, t.penDriverReady,
-            t.isCharging ? (t.pmicGlinkOk ? t.usbRealType : 0) : -1 };
+            t.isCharging ? t.usbRealType : -1, t.adapterMv, t.adapterMa, t.dockMismatch, t.rateMw };
     } catch (...) {
         *out = {};
         out->Battery = out->PenBattery = out->DockBattery = out->KeyboardReady = out->KeyboardAuth =

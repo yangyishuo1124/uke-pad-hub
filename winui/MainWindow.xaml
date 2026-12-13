@@ -21,11 +21,23 @@
                 <NavigationViewItem Content="键盘快捷键" Tag="keyboard" ><NavigationViewItem.Icon><FontIcon Glyph="&#xE765;" /></NavigationViewItem.Icon></NavigationViewItem>
                 <NavigationViewItem Content="设备状态" Tag="diagnostics" ><NavigationViewItem.Icon><FontIcon Glyph="&#xE9D9;" /></NavigationViewItem.Icon></NavigationViewItem>
                 <NavigationViewItem Content="红外" Tag="ir" ><NavigationViewItem.Icon><FontIcon Glyph="&#xE957;" /></NavigationViewItem.Icon></NavigationViewItem>
+                <NavigationViewItem Content="弹窗提醒" Tag="alerts"><NavigationViewItem.Icon><FontIcon Glyph="&#xEA8F;" /></NavigationViewItem.Icon></NavigationViewItem>
             </NavigationView.MenuItems>
             <ScrollViewer x:Name="PageScroll" HorizontalScrollMode="Disabled" VerticalScrollBarVisibility="Auto">
                 <StackPanel MaxWidth="850" Padding="28,24,28,36" Spacing="16" HorizontalAlignment="Stretch">
                     <TextBlock x:Name="PageTitle" Text="电池与充电" Style="{StaticResource TitleTextBlockStyle}" />
                     <InfoBar x:Name="Feedback" IsClosable="True" />
+                    <StackPanel x:Name="AlertsPage" Visibility="Collapsed" Spacing="14">
+                        <Border Style="{StaticResource Card}">
+                            <StackPanel Spacing="14">
+                                <ToggleSwitch x:Name="AlertsEnabled" Header="弹窗提醒" Toggled="AlertChanged"/>
+                                <ToggleSwitch x:Name="PenAlerts" Header="手写笔吸附、取下和位置异常" Toggled="AlertChanged"/>
+                                <ToggleSwitch x:Name="PowerAlerts" Header="电源接入、充电功率和协议变化" Toggled="AlertChanged"/>
+                                <ToggleSwitch x:Name="BackgroundMode" Header="关闭窗口时最小化，保持提醒和笔助手运行" Toggled="AlertChanged"/>
+                                <Button Content="预览提醒" Click="PreviewAlert"/>
+                            </StackPanel>
+                        </Border>
+                    </StackPanel>
                     <StackPanel x:Name="BatteryPage" Spacing="12">
                         <Border Style="{StaticResource Card}">
                             <StackPanel Spacing="10">
@@ -38,6 +50,7 @@
                         <Border Style="{StaticResource Card}">
                             <StackPanel Spacing="12">
                                 <TextBlock Text="充电设置" Style="{StaticResource SubtitleTextBlockStyle}" />
+                                <TextBlock x:Name="AdapterInfo" TextWrapping="Wrap"/>
                                 <TextBlock x:Name="ChargeProtocol" Text="充电协议 · 正在读取…" TextWrapping="Wrap" />
                                 <ComboBox x:Name="ChargeSpeed" Header="充电模式" SelectedIndex="1" MinWidth="180">
                                     <x:String>低温慢充</x:String><x:String>原厂智能快充</x:String><x:String>极速快充</x:String>
@@ -56,6 +69,9 @@
                                 <TextBlock x:Name="PenStatus" TextWrapping="Wrap" />
                                 <TextBlock x:Name="PenPower" Text="电量未知" />
                                 <ProgressBar x:Name="PenBar" Minimum="0" Maximum="100" Visibility="Collapsed" />
+                                <TextBlock x:Name="PairState" TextWrapping="Wrap"/>
+                                <Button x:Name="RetryButton" Content="重新检测并配对" Click="RetryPair"/>
+                                <TextBlock x:Name="ButtonStatus" TextWrapping="Wrap"/>
                                 <TextBlock x:Name="PenHelperHint" TextWrapping="Wrap" />
                                 <Button x:Name="StartPenHelpers" Content="启动笔助手" Click="StartPenHelpersClicked" Visibility="Collapsed" />
                                 <Button x:Name="BluetoothSettings" Content="打开蓝牙设置" Click="OpenBluetoothSettings" Visibility="Collapsed" />

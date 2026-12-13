@@ -552,6 +552,54 @@ static int IdentifyPenRawDevice(HANDLE hDevice)
     return 0;
 }
 
+// Windows owns the keyboard collection. Only forward reports from a verified pen.
+static void ForwardPenKey(HWND hwnd, int model, const RAWKEYBOARD &key)
+{
+    const bool extended = (key.Flags & RI_KEY_E0) != 0;
+    const bool down = (key.Flags & RI_KEY_BREAK) == 0;
+    UCHAR usage = 0;
+    int gesture = 0;
+    if (key.VKey == VK_F19) { usage = 0x6E; gesture = 1; }
+    else if (model == 1 && key.VKey == VK_PRIOR) usage = 0x4B;
+    else if (model == 1 && key.VKey == VK_NEXT) usage = 0x4E;
+    else if (model == 2 && key.VKey == VK_RETURN && extended) { usage = 0x58; gesture = 2; }
+    else if (model == 2 && (key.VKey == VK_NUMPAD9 || (key.VKey == VK_PRIOR && !extended))) { usage = 0x61; gesture = 3; }
+    else if (model == 2 && (key.VKey == VK_NUMPAD3 || (key.VKey == VK_NEXT && !extended))) { usage = 0x5B; gesture = 4; }
+    if (!usage) return;
+
+    static UCHAR held[3]{};
+    if (down ? held[model] == usage : held[model] != usage) return;
+    held[model] = down ? usage : 0;
+    HANDLE device = CreateFileW(UKE_PEN_DEVICE_PATH, GENERIC_READ | GENERIC_WRITE,
+        FILE_SHARE_READ | FILE_SHARE_WRITE, nullptr, OPEN_EXISTING, 0, nullptr);
+    DWORD error = device == INVALID_HANDLE_VALUE ? GetLastError() : ERROR_SUCCESS;
+    if (device != INVALID_HANDLE_VALUE) {
+        UKE_PEN_SUBMIT report{};
+        report.Size = sizeof(report);
+        report.Version = UKE_PEN_ABI_VERSION;
+        report.Kind = UKE_PEN_SUBMIT_BLE;
+        report.BleReportId = UKE_PEN_BLE_ID_BODY;
+        report.BleBodyLen = UKE_PEN_BLE_BODY_LEN_BODY;
+        report.BleBody[0] = held[model];
+        DWORD bytes = 0;
+        if (!DeviceIoControl(device, IOCTL_UKE_PEN_SUBMIT, &report, sizeof(report),
+                             nullptr, 0, &bytes, nullptr)) error = GetLastError();
+        CloseHandle(device);
+    }
+    static DWORD count = 0;
+    DWORD sample[] = {++count, static_cast<DWORD>(model), usage, down ? 1u : 0u, error, GetCurrentProcessId()};
+    RegSetKeyValueW(HKEY_CURRENT_USER, kRegPenStatus, L"ButtonEvent", REG_BINARY, sample, sizeof(sample));
+    if (!down || !g_actMapEnabled.load()) return;
+    if (model == 2 && !g_enableLegacyKeyHook) {
+        PostMessageW(hwnd, WM_APP_PEN_GESTURE, gesture, g_actProSlots[gesture - 1].load());
+    } else if (model == 1) {
+        for (const auto &button : g_m80pButtons) {
+            if (button.bodyCode == usage && button.action != PEN_ACT_PASSTHROUGH)
+                ExecutePenAction(button.action, button.label);
+        }
+    }
+}
+
 static constexpr GUID kGuidConsoleDisplayState{
     0x6FE69556u, 0x704Au, 0x47A0u, {0x8Fu, 0x24u, 0xC2u, 0x8Du, 0x93u, 0x6Fu, 0xDAu, 0x47u}
 };
@@ -600,12 +648,7 @@ static LRESULT CALLBACK RawInputWndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM l
                 if (ri->header.dwType == RIM_TYPEKEYBOARD) {
                     int penKind = IdentifyPenRawDevice(ri->header.hDevice);
                     const RAWKEYBOARD &kb = ri->data.keyboard;
-                    const bool isDown = (kb.Flags & RI_KEY_BREAK) == 0;
-                    if (penKind == 1 && isDown) {
-                        Logf("m80p_key vkey=0x%02X make=0x%02X flags=0x%02X", kb.VKey, kb.MakeCode, kb.Flags);
-                    } else if (penKind == 2 && isDown) {
-                        Logf("p81c_raw vkey=0x%02X make=0x%02X flags=0x%02X", kb.VKey, kb.MakeCode, kb.Flags);
-                    }
+                    if (penKind) ForwardPenKey(hwnd, penKind, kb);
                 }
             }
         }
@@ -659,8 +702,6 @@ static void InputThreadFunc()
     const DWORD eventCount = settingsChanged ? 1 : 0;
     HANDLE pen = INVALID_HANDLE_VALUE;
     uint64_t nextOpen = 0;
-    uint64_t lastBodySample = 0;
-    uint8_t lastBodyCode = 0;
     bool m80pActive = false;
     while (g_running.load()) {
         DWORD wr = MsgWaitForMultipleObjects(eventCount, &settingsChanged, FALSE,
@@ -688,26 +729,10 @@ static void InputThreadFunc()
             CloseHandle(pen);
             pen = INVALID_HANDLE_VALUE;
         }
-        const bool active = read && status.State.BleModel == UKE_PEN_MODEL_M80P;
+        const bool active = read && status.State.BleConnected && status.State.BleModel == UKE_PEN_MODEL_M80P;
         if (active != m80pActive) {
             m80pActive = active;
-            lastBodySample = status.State.BleBodySamples;
-            lastBodyCode = status.State.LastBodyCode;
             RefreshM80pInput(hwnd, m80pActive);
-        } else if (active && status.State.BleBodySamples != lastBodySample) {
-            const uint8_t code = status.State.LastBodyCode;
-            const bool pressed = status.State.BleBodySamples > lastBodySample &&
-                (code != lastBodyCode || status.State.BleBodySamples - lastBodySample > 1);
-            lastBodySample = status.State.BleBodySamples;
-            lastBodyCode = code;
-            if (pressed) {
-                for (const auto &button : g_m80pButtons) {
-                    if (button.bodyCode == code && button.action != PEN_ACT_PASSTHROUGH) {
-                        Logf("m80p_action code=0x%02X act=%u", code, button.action);
-                        ExecutePenAction(button.action, button.label);
-                    }
-                }
-            }
         }
         if (wr == WAIT_OBJECT_0 + eventCount) {
             while (PeekMessageW(&msg, nullptr, 0, 0, PM_REMOVE)) {

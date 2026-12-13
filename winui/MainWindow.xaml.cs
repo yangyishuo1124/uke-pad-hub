@@ -42,13 +42,23 @@ public sealed partial class MainWindow : Window
         AppWindow.MoveAndResize(new RectInt32(workArea.X + (workArea.Width - width) / 2,
             workArea.Y + (workArea.Height - height) / 2, width, height));
         CreateDiagnosticRows();
+        LoadAlerts();
+        AppWindow.Closing += (_, args) =>
+        {
+            if (BackgroundMode.IsOn && AppWindow.Presenter is OverlappedPresenter presenter &&
+                presenter.State != OverlappedPresenterState.Minimized)
+            {
+                args.Cancel = true;
+                presenter.Minimize();
+            }
+        };
         KeyboardEnabled.IsOn = keyboard.Enabled;
         ShowRules();
         LoadPenSettings();
         Navigation.SelectedItem = BatteryItem;
         initialized = true;
         if (enableKeyboard) keyboard.Start();
-        Closed += (_, _) => { shutdown.Cancel(); keyboard.Dispose(); };
+        Closed += (_, _) => { shutdown.Cancel(); keyboard.Dispose(); alertWindow?.Close(); };
         _ = PollAsync();
     }
 
@@ -70,7 +80,7 @@ public sealed partial class MainWindow : Window
                 long now = Environment.TickCount64;
                 if (now >= nextHelperStatus)
                 {
-                    bool startHelpers = enablePenHelpers && data.PenDriverReady != 0;
+                    bool startHelpers = enablePenHelpers && (data.PenDriverReady != 0 || data.Docked != 0);
                     (bridgeRunning, radioRunning, pairRunning) = await Task.Run(() =>
                     {
                         if (startHelpers && (!PenHelpers.BridgeRunning || !PenHelpers.RadioRunning || !PenHelpers.PairRunning))
@@ -115,6 +125,7 @@ public sealed partial class MainWindow : Window
         if (args.SelectedItem is not NavigationViewItem { Tag: string tag } item) return;
         activePage = tag;
         PageTitle.Text = item.Content?.ToString() ?? "";
+        AlertsPage.Visibility = Show(tag == "alerts");
         BatteryPage.Visibility = Show(tag == "battery");
         PenPage.Visibility = Show(tag == "pen");
         KeyboardPage.Visibility = Show(tag == "keyboard");
@@ -163,9 +174,9 @@ public sealed partial class MainWindow : Window
         }
         string charge = data.Paused != 0 ? "达到充电上限，已暂停充电" : data.Charging != 0 ? "正在充电" : "电池供电";
         BatterySummary.Text = data.BatteryMv > 0
-            ? $"{charge} · {data.WattsTenths / 10.0:F1} W\n{data.BatteryMv / 1000.0:F2} V · {data.BatteryMa} mA · {data.BatteryTemp / 100.0:F1} °C\n健康度 {data.BatteryHealth}% · 循环 {data.Cycles} 次"
+            ? $"{charge} · {Math.Abs(data.RateMw / 1000.0):F1} W（电池端）\n{data.BatteryMv / 1000.0:F2} V · {data.BatteryMa} mA · {data.BatteryTemp / 100.0:F1} °C\n健康度 {data.BatteryHealth}% · 循环 {data.Cycles} 次"
             : charge;
-        ChargeProtocol.Text = "充电协议 · " + (data.ChargeProtocol switch
+        string protocol = data.ChargeProtocol switch
         {
             -1 => "未接入电源",
             1 => "USB SDP",
@@ -180,7 +191,9 @@ public sealed partial class MainWindow : Window
             0x82 => "Quick Charge 3+（HVDCP 3.5）",
             0x83 => "USB 浮空端口",
             _ => "未识别"
-        });
+        };
+        ChargeProtocol.Text = "充电协议 · " + protocol;
+        UpdateAlerts(protocol);
         if (!loadedPolicy && data.PolicyKnown != 0)
         {
             ChargeSpeed.SelectedIndex = Math.Clamp(data.Speed, 0, 2);

@@ -11,7 +11,7 @@ internal struct Snapshot
     public int PenKind, PenConnected, PenBattery, DockKnown, Docked, DockBattery;
     public int PogoKnown, Pogo, KeyboardReady, KeyboardAuth, TabletHall, KeyboardSuppressed;
     public int TemperatureKnown, Cpu, Gpu, Ddr, PenRadioRunning, PenDriverReady;
-    public int ChargeProtocol;
+    public int ChargeProtocol, AdapterMv, AdapterMa, DockMismatch, RateMw;
 }
 
 internal static class Hardware

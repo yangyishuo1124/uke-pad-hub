@@ -353,6 +353,16 @@ public:
 
 private:
     void Write(const char* level, const std::string& message) {
+        DWORD stage = 0;
+        if (message.starts_with("event=waiting_for_charger_identity")) stage = 1;
+        else if (message.starts_with("event=pair_requested")) stage = 2;
+        else if (message.starts_with("event=pair_failed")) stage = 3;
+        else if (message.starts_with("event=pair_result status=Paired") ||
+                 message.starts_with("event=pair_result status=AlreadyPaired")) stage = 4;
+        else if (message.starts_with("event=hid_verify_failed")) stage = 5;
+        else if (message.starts_with("event=native_hid_present")) stage = 6;
+        if (stage) RegSetKeyValueW(HKEY_CURRENT_USER, L"Software\\XiaomiPad7WoA\\PenStatus",
+                                   L"PairProgress", REG_DWORD, &stage, sizeof(stage));
         const std::string timestamp = UtcTimestamp();
         std::string safeLine;
         safeLine.reserve(std::min<std::size_t>(message.size(), 2000) + 48);
@@ -1908,7 +1918,7 @@ int main(int argc, char** argv) {
         return 3;
     }
 
-    g_stopEvent = CreateEventW(nullptr, TRUE, FALSE, nullptr);
+    g_stopEvent = CreateEventW(nullptr, TRUE, FALSE, L"Local\\UkeHubPairRetry");
     if (g_stopEvent == nullptr) {
         std::fprintf(stderr, "CreateEvent failed: %lu\n", GetLastError());
         return 3;
