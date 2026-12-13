@@ -18,6 +18,11 @@ public partial class App : Application
     {
         try
         {
+            if (Environment.GetCommandLineArgs() is [_, PenFilter.Switch])
+            {
+                Environment.Exit(PenFilter.Install());
+                return;
+            }
             instance = new Mutex(true, startupLog is null ? @"Local\UkePad7HubSingleton" : @"Local\UkePadHubWinUIValidation", out bool first);
             if (!first)
             {

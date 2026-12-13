@@ -83,6 +83,13 @@ public sealed partial class MainWindow : Window
                 if (data.PenConnected != 0 && data.PenKind == 1 && data.Docked == 0 &&
                     !readingFocusBattery && Environment.TickCount64 >= nextFocusBattery)
                     _ = ReadFocusBatteryAsync();
+                if (activePage == "pen" && !repairingFilter && now >= nextFilterCheck)
+                {
+                    var filter = await Task.Run(PenFilter.Inspect, token);
+                    if (token.IsCancellationRequested) break;
+                    if (!repairingFilter) ShowFilter(filter);
+                    nextFilterCheck = now + 5000;
+                }
                 RenderStatus();
                 await Task.Delay(VisibleInterval(), token);
             }
@@ -126,6 +133,49 @@ public sealed partial class MainWindow : Window
 
     [DllImport("user32.dll")]
     private static extern uint GetDpiForWindow(nint window);
+
+    private bool repairingFilter;
+    private long nextFilterCheck;
+
+    private void ShowFilter(PenFilter.State state)
+    {
+        FilterHint.Text = state.Message;
+        FilterHint.Visibility = Show(state.Message.Length > 0);
+        RepairFilter.Visibility = Show(state.Repairable);
+    }
+
+    private async void RepairFilterClicked(object sender, RoutedEventArgs e)
+    {
+        if (repairingFilter) return;
+        repairingFilter = true;
+        RepairFilter.IsEnabled = false;
+        try
+        {
+            int code = await PenFilter.RequestAsync();
+            var state = await Task.Run(PenFilter.Inspect);
+            if (shutdown.IsCancellationRequested) return;
+            ShowFilter(state);
+            string message = code switch
+            {
+                1223 => "已取消管理员授权。",
+                3010 => "Windows 要求重启，请重启后再测试笔键。",
+                0 when state.Bound => "过滤器已绑定，请取下笔测试按键。",
+                0 => "暂未确认绑定，请重新连接笔后查看状态。",
+                _ => $"无法切换驱动（0x{code:X8}）。请确认设备已连接且驱动包可用。"
+            };
+            Report("M80p 按键映射", message, code == 0 && state.Bound);
+            nextHelperStatus = 0;
+        }
+        catch (Exception error)
+        {
+            if (!shutdown.IsCancellationRequested) Report("修复失败", error.Message, false);
+        }
+        finally
+        {
+            repairingFilter = false;
+            if (!shutdown.IsCancellationRequested) RepairFilter.IsEnabled = true;
+        }
+    }
 
     private async void StartPenHelpersClicked(object sender, RoutedEventArgs e)
     {
