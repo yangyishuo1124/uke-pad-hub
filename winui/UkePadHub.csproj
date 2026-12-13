@@ -24,11 +24,6 @@
     <PackageReference Include="Microsoft.WindowsAppSDK" Version="1.8.260921001" />
     <Content Include="$(HardwareBridgePath)" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" Link="UkeHardware.dll" />
   </ItemGroup>
-  <ItemGroup Condition="'$(PenHelpersPath)' != ''">
-    <Content Include="$(PenHelpersPath)/UkePenBridge.exe;$(PenHelpersPath)/UkePenProRadio.exe;$(PenHelpersPath)/UkePenAutoPair.exe"
-             Link="PenHelpers/%(Filename)%(Extension)"
-             CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
-  </ItemGroup>
   <Target Name="CopyWinUIResourcesToPublish" AfterTargets="Publish">
     <ItemGroup>
       <HubXamlResources Include="$(TargetDir)*.xbf;$(TargetDir)$(AssemblyName).pri" />

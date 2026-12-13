@@ -51,27 +51,19 @@ def find_sdk() -> tuple[Path, str]:
     return sdk, chosen
 
 
-def build_pen_helpers(compiler: Path, out_dir: Path, env: dict[str, str]) -> Path:
-    destination = out_dir / "pen-helpers"
-    destination.mkdir(exist_ok=True)
+def compile_pen_modules(compiler: Path, out_dir: Path, env: dict[str, str]) -> list[str]:
     sources = ROOT / "src/pen-helpers"
-    flags = [str(compiler), "/nologo", "/utf-8", "/W4", "/WX", "/O2", "/MT",
-             "/I" + str(ROOT / "src/driver")]
-    bridge = [*flags, "/TC", "/std:c11", "/D_CRT_SECURE_NO_WARNINGS", "/DUNICODE", "/D_UNICODE",
-              str(sources / "bridge/UkePenBridge.c"), "/Fe:" + str(destination / "UkePenBridge.exe"),
-              "/link", "hid.lib", "setupapi.lib", "cfgmgr32.lib", "user32.lib", "advapi32.lib", "ole32.lib"]
-    radio = [*flags, "/std:c++20", "/EHsc", str(sources / "pro-radio/UkePenProRadio.cpp"),
-             "/Fe:" + str(destination / "UkePenProRadio.exe"), "/link", "windowsapp.lib", "runtimeobject.lib",
-             "ole32.lib", "oleaut32.lib", "advapi32.lib", "user32.lib", "mincore.lib"]
-    pair_source = sources / "autopair"
-    pairing = [*flags, "/std:c++20", "/EHsc", "/D_CRT_SECURE_NO_WARNINGS", "/I" + str(pair_source / "portable"),
-               str(pair_source / "src/UkePenAutoPair.cpp"), str(pair_source / "portable/autopair_core.cpp"),
-               "/Fe:" + str(destination / "UkePenAutoPair.exe"), "/link", "windowsapp.lib", "runtimeobject.lib",
-               "ole32.lib", "oleaut32.lib", "advapi32.lib", "user32.lib", "mincore.lib", "hid.lib",
-               "setupapi.lib", "cfgmgr32.lib"]
-    for command in (bridge, radio, pairing):
-        subprocess.run(command, cwd=destination, env=env, check=True)
-    return destination
+    pairing = sources / "autopair/portable"
+    flags = [str(compiler), "/nologo", "/c", "/utf-8", "/W4", "/WX", "/O2", "/MT",
+             "/D_CRT_SECURE_NO_WARNINGS", "/I" + str(ROOT / "src/driver"), "/I" + str(pairing)]
+    objects = []
+    for source in (sources / "bridge/UkePenBridge.c", sources / "pro-radio/UkePenProRadio.cpp",
+                   sources / "autopair/src/UkePenAutoPair.cpp", pairing / "autopair_core.cpp"):
+        language = ["/TC", "/std:c11", "/DUNICODE", "/D_UNICODE"] if source.suffix == ".c" else ["/std:c++20", "/EHsc"]
+        obj = str(out_dir / (source.stem + ".obj"))
+        subprocess.run([*flags, *language, str(source), "/Fo:" + obj], cwd=out_dir, env=env, check=True)
+        objects.append(obj)
+    return objects
 
 
 def build_hub(vc: Path, arch: str, out_dir: Path, env: dict[str, str], compile_only: bool) -> None:
@@ -79,20 +71,21 @@ def build_hub(vc: Path, arch: str, out_dir: Path, env: dict[str, str], compile_o
     bridge = out_dir / "UkeHardware.dll"
     sources = [ROOT / "winui/HardwareBridge.cpp", ROOT / "src/telemetry.cpp"]
     flags = [str(compiler), "/nologo", "/std:c++20", "/utf-8", "/W4", "/WX", "/O2", "/MT", "/EHsc"]
+    modules = compile_pen_modules(compiler, out_dir, env)
     if compile_only:
         for source in sources:
             subprocess.run([*flags, "/c", str(source), "/Fo:" + str(out_dir / source.with_suffix(".obj").name)],
                            cwd=out_dir, env=env, check=True)
         return
-    subprocess.run([*flags, "/LD", *(str(source) for source in sources), "/Fe:" + str(bridge), "/link",
-                    "advapi32.lib", "ole32.lib", "oleaut32.lib", "runtimeobject.lib", "mincore.lib"],
+    subprocess.run([*flags, "/LD", *modules, *(str(source) for source in sources), "/Fe:" + str(bridge), "/link",
+                    "advapi32.lib", "ole32.lib", "oleaut32.lib", "runtimeobject.lib", "mincore.lib",
+                    "windowsapp.lib", "hid.lib", "setupapi.lib", "cfgmgr32.lib", "user32.lib"],
                    cwd=out_dir, env=env, check=True)
-    helpers = build_pen_helpers(compiler, out_dir, env)
     dotnet = os.environ.get("UKE_DOTNET") or "dotnet"
     platform = "ARM64" if arch == "arm64" else "x64"
     subprocess.run([dotnet, "publish", str(ROOT / "winui/UkePadHub.csproj"), "-c", "Release",
-                    f"-p:Platform={platform}", f"-p:HardwareBridgePath={bridge}", f"-p:PenHelpersPath={helpers}",
-                    "-o", str(out_dir / "hub")], cwd=ROOT, check=True)
+                    f"-p:Platform={platform}", f"-p:HardwareBridgePath={bridge}",
+                    "-o", str(out_dir / "integrated")], cwd=ROOT, check=True)
 
 
 def main() -> None:

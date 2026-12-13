@@ -71,13 +71,9 @@ public sealed partial class MainWindow
         RetryButton.IsEnabled = false;
         try
         {
-            if (EventWaitHandle.TryOpenExisting(@"Local\UkeHubPairRetry", out var retry))
-            {
-                using (retry) retry.Set();
-                for (int i = 0; i < 40 && PenHelpers.PairRunning; i++) await Task.Delay(150);
-            }
+            if (PenServices.PairRunning) PenServices.HubRetryPair();
             if (shutdown.IsCancellationRequested) return;
-            var result = await Task.Run(PenHelpers.Start);
+            var result = await Task.Run(PenServices.Start);
             if (!shutdown.IsCancellationRequested) Report("手写笔配对", result, !result.Contains("失败"));
         }
         finally { if (!shutdown.IsCancellationRequested) RetryButton.IsEnabled = true; }

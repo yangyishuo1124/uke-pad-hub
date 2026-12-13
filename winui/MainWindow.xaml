@@ -33,7 +33,7 @@
                                 <ToggleSwitch x:Name="AlertsEnabled" Header="弹窗提醒" Toggled="AlertChanged"/>
                                 <ToggleSwitch x:Name="PenAlerts" Header="手写笔吸附、取下和位置异常" Toggled="AlertChanged"/>
                                 <ToggleSwitch x:Name="PowerAlerts" Header="电源接入、充电功率和协议变化" Toggled="AlertChanged"/>
-                                <ToggleSwitch x:Name="BackgroundMode" Header="关闭窗口时最小化，保持提醒和笔助手运行" Toggled="AlertChanged"/>
+                                <ToggleSwitch x:Name="BackgroundMode" Header="关闭窗口时最小化，保持提醒和笔服务运行" Toggled="AlertChanged"/>
                                 <Button Content="预览提醒" Click="PreviewAlert"/>
                             </StackPanel>
                         </Border>
@@ -73,7 +73,7 @@
                                 <Button x:Name="RetryButton" Content="重新检测并配对" Click="RetryPair"/>
                                 <TextBlock x:Name="ButtonStatus" TextWrapping="Wrap"/>
                                 <TextBlock x:Name="PenHelperHint" TextWrapping="Wrap" />
-                                <Button x:Name="StartPenHelpers" Content="启动笔助手" Click="StartPenHelpersClicked" Visibility="Collapsed" />
+                                <Button x:Name="StartPenServices" Content="启动笔服务" Click="StartPenServicesClicked" Visibility="Collapsed" />
                                 <Button x:Name="BluetoothSettings" Content="打开蓝牙设置" Click="OpenBluetoothSettings" Visibility="Collapsed" />
                                 <Button x:Name="FindPen" Content="查找触控笔" Click="FindPenClicked" Visibility="Collapsed" />
                             </StackPanel>

@@ -17,7 +17,7 @@
 python build.py --arch arm64
 ```
 
-可通过 `UKE_MSVC_DIR`、`UKE_SDK_DIR` 和 `UKE_DOTNET` 指定本机工具链位置。生成后，运行 `out/arm64/hub/UkePadHub.exe`，并保留同目录的运行库和 `PenHelpers` 文件夹。
+可通过 `UKE_MSVC_DIR`、`UKE_SDK_DIR` 和 `UKE_DOTNET` 指定本机工具链位置。生成后，运行 `out/arm64/integrated/UkePadHub.exe`，并保留同目录的运行库。笔输入、蓝牙通信和自动配对由 UkeHardware.dll 在控制台进程内运行。
 
 设备功能依赖上游已经安装的对应驱动。普通版笔键映射依赖笔驱动收到蓝牙笔键报告，因此需要为实际的 M80p 实例绑定上游笔 HID 过滤器。磁吸和充电数据的可用性取决于所装驱动提供的遥测。Hub 不安装或替换内核驱动。
 

@@ -26,7 +26,7 @@ public partial class App : Application
                 return;
             }
             window = new MainWindow(enableKeyboard: startupLog is null,
-                enablePenHelpers: startupLog is null || Environment.GetEnvironmentVariable("UKE_HUB_TEST_HELPERS") == "1");
+                enablePenServices: startupLog is null || Environment.GetEnvironmentVariable("UKE_HUB_TEST_HELPERS") == "1");
             window.Closed += (_, _) => { instance.ReleaseMutex(); instance.Dispose(); };
             window.Activate();
             Log("Activated WinUI window.");

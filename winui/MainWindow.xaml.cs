@@ -22,7 +22,7 @@ public sealed partial class MainWindow : Window
     private bool applyingCharge;
     private long nextFocusBattery;
     private bool readingFocusBattery;
-    private readonly bool enablePenHelpers;
+    private readonly bool enablePenServices;
     private long nextHelperStatus;
     private bool bridgeRunning;
     private bool radioRunning;
@@ -30,9 +30,9 @@ public sealed partial class MainWindow : Window
     private int focusBattery = -1;
     private readonly Dictionary<string, TextBlock> diagnosticValues = new();
 
-    public MainWindow(bool enableKeyboard, bool enablePenHelpers)
+    public MainWindow(bool enableKeyboard, bool enablePenServices)
     {
-        this.enablePenHelpers = enablePenHelpers;
+        this.enablePenServices = enablePenServices;
         InitializeComponent();
         SystemBackdrop = new MicaBackdrop();
         var scale = Math.Max(1.0, GetDpiForWindow(WinRT.Interop.WindowNative.GetWindowHandle(this)) / 96.0);
@@ -58,7 +58,7 @@ public sealed partial class MainWindow : Window
         Navigation.SelectedItem = BatteryItem;
         initialized = true;
         if (enableKeyboard) keyboard.Start();
-        Closed += (_, _) => { shutdown.Cancel(); keyboard.Dispose(); alertWindow?.Close(); };
+        Closed += (_, _) => { shutdown.Cancel(); PenServices.Stop(); keyboard.Dispose(); alertWindow?.Close(); };
         _ = PollAsync();
     }
 
@@ -80,12 +80,12 @@ public sealed partial class MainWindow : Window
                 long now = Environment.TickCount64;
                 if (now >= nextHelperStatus)
                 {
-                    bool startHelpers = enablePenHelpers && (data.PenDriverReady != 0 || data.Docked != 0);
+                    bool startHelpers = enablePenServices && (data.PenDriverReady != 0 || data.Docked != 0);
                     (bridgeRunning, radioRunning, pairRunning) = await Task.Run(() =>
                     {
-                        if (startHelpers && (!PenHelpers.BridgeRunning || !PenHelpers.RadioRunning || !PenHelpers.PairRunning))
-                            PenHelpers.Start();
-                        return (PenHelpers.BridgeRunning, PenHelpers.RadioRunning, PenHelpers.PairRunning);
+                        if (startHelpers && (!PenServices.BridgeRunning || !PenServices.RadioRunning || !PenServices.PairRunning))
+                            PenServices.Start();
+                        return (PenServices.BridgeRunning, PenServices.RadioRunning, PenServices.PairRunning);
                     }, token);
                     if (token.IsCancellationRequested) break;
                     nextHelperStatus = now + 3000;
@@ -138,17 +138,17 @@ public sealed partial class MainWindow : Window
     [DllImport("user32.dll")]
     private static extern uint GetDpiForWindow(nint window);
 
-    private async void StartPenHelpersClicked(object sender, RoutedEventArgs e)
+    private async void StartPenServicesClicked(object sender, RoutedEventArgs e)
     {
-        StartPenHelpers.IsEnabled = false;
+        StartPenServices.IsEnabled = false;
         try
         {
-            string result = await Task.Run(PenHelpers.Start);
+            string result = await Task.Run(PenServices.Start);
             if (shutdown.IsCancellationRequested) return;
             nextHelperStatus = 0;
-            Report("笔助手", result, !result.Contains("失败") && !result.Contains("缺少"));
+            Report("笔服务", result, !result.Contains("失败") && !result.Contains("缺少"));
         }
-        finally { StartPenHelpers.IsEnabled = true; }
+        finally { StartPenServices.IsEnabled = true; }
     }
 
     private async void OpenBluetoothSettings(object sender, RoutedEventArgs e) =>
@@ -210,8 +210,8 @@ public sealed partial class MainWindow : Window
         if (PenBar.Visibility == Visibility.Visible) PenBar.Value = percent;
         FindPen.Visibility = Show(data.PenConnected != 0 && data.PenKind == 2 && data.PenRadioRunning != 0);
         PenHelperHint.Text = data.PenDriverReady == 0 ? "笔驱动接口不可用。请检查 uke-pen 驱动。" :
-            $"笔输入桥接：{(bridgeRunning ? "已运行" : "未运行")}　触控笔助手：{(radioRunning ? "已运行" : "未运行")}　自动配对：{(pairRunning ? "已运行" : "未运行")}";
-        StartPenHelpers.Visibility = Show(enablePenHelpers && data.PenDriverReady != 0 && (!bridgeRunning || !radioRunning || !pairRunning));
+            $"笔输入桥接：{(bridgeRunning ? "已运行" : "未运行")}　触控笔服务：{(radioRunning ? "已运行" : "未运行")}　自动配对：{(pairRunning ? "已运行" : "未运行")}";
+        StartPenServices.Visibility = Show(enablePenServices && data.PenDriverReady != 0 && (!bridgeRunning || !radioRunning || !pairRunning));
         BluetoothSettings.Visibility = Show(data.PenConnected == 0);
         UpdatePenProfile();
         if (activePage == "diagnostics")
@@ -341,13 +341,13 @@ public sealed partial class MainWindow : Window
         foreach (var field in penEditors) key.SetValue(field.Key, field.Value.SelectedIndex);
         bool notified = Signal(@"Local\UkePenMapperSettingsChanged");
         notified |= Signal(@"Local\UkePenSettingsChanged");
-        Report("已保存手写笔设置", notified ? "已通知手写笔助手。" : "手写笔助手未运行，设置会在下次启动时读取。", true);
+        Report("已保存手写笔设置", notified ? "已通知手写笔服务。" : "手写笔服务未运行，设置会在下次启动时读取。", true);
     }
 
     private void FindPenClicked(object sender, RoutedEventArgs e)
     {
         bool sent = data.PenKind == 2 && data.PenConnected != 0 && Signal(@"Local\UkePenFindTrigger");
-        Report(sent ? "已请求触控笔振动" : "无法发送请求", sent ? "" : "请确认 Pro 已连接，且手写笔助手正在运行。", sent);
+        Report(sent ? "已请求触控笔振动" : "无法发送请求", sent ? "" : "请确认 Pro 已连接，且手写笔服务正在运行。", sent);
     }
 
     private static bool Signal(string name)

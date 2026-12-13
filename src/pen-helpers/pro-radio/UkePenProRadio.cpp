@@ -16,11 +16,9 @@
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
 #include "uke_pen_abi.h"
-#include "../HubLifetime.h"
 #include "uke_pen_radio_proto.h"
 
 #if defined(_MSC_VER) && !defined(UKE_CONSOLE_BUILD)
-#pragma comment(linker, "/SUBSYSTEM:WINDOWS /ENTRY:mainCRTStartup")
 #endif
 
 #include <winrt/Windows.Foundation.h>
@@ -1178,20 +1176,7 @@ static void HapticBridgeThreadFunc()
     }
 }
 
-static uint64_t ParseMac(const char *s)
-{
-    uint64_t v = 0;
-    for (; *s; ++s) {
-        if (*s == ':' || *s == '-') continue;
-        uint64_t d = 0;
-        if (*s >= '0' && *s <= '9') d = (uint64_t)(*s - '0');
-        else if (*s >= 'a' && *s <= 'f') d = (uint64_t)(*s - 'a' + 10);
-        else if (*s >= 'A' && *s <= 'F') d = (uint64_t)(*s - 'A' + 10);
-        else return 0;
-        v = (v << 4) | d;
-    }
-    return v;
-}
+
 
 static uint64_t FindPairedFocusPenPro()
 {
@@ -1244,35 +1229,15 @@ static BOOL WINAPI CtrlHandler(DWORD)
     return TRUE;
 }
 
-static VOID CALLBACK HubClosed(PVOID, BOOLEAN)
+extern "C" __declspec(dllexport) void HubStopRadio()
 {
     (void)CtrlHandler(0);
 }
 
-int main(int argc, char **argv)
+static int RunRadio()
 {
-    if (GetFileType(GetStdHandle(STD_OUTPUT_HANDLE)) == FILE_TYPE_UNKNOWN &&
-        AttachConsole(ATTACH_PARENT_PROCESS)) {
-        FILE *fp = nullptr;
-        freopen_s(&fp, "CONOUT$", "w", stdout);
-        freopen_s(&fp, "CONOUT$", "w", stderr);
-    }
-
     uint64_t targetAddr = 0;
     bool runOnce = false;
-    for (int i = 1; i < argc; ++i) {
-        if (std::strcmp(argv[i], "--address") == 0 && i + 1 < argc) {
-            targetAddr = ParseMac(argv[++i]);
-        } else if (std::strcmp(argv[i], "--log") == 0 && i + 1 < argc) {
-            g_logHandle = CreateFileA(argv[++i], FILE_APPEND_DATA, FILE_SHARE_READ,
-                                      nullptr, OPEN_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
-        } else if (std::strcmp(argv[i], "--once") == 0) {
-            runOnce = true;
-        } else if (std::strcmp(argv[i], "--legacy-keyhook") == 0) {
-            g_enableLegacyKeyHook = true;
-        }
-    }
-
     HANDLE hMutex = CreateMutexW(nullptr, TRUE, L"Local\\UkePenProRadio");
     if (hMutex != nullptr && GetLastError() == ERROR_ALREADY_EXISTS) {
         CloseHandle(hMutex);
@@ -1283,8 +1248,6 @@ int main(int argc, char **argv)
     HANDLE hEvtFind     = CreateEventW(nullptr, FALSE, FALSE, L"Local\\UkePenFindTrigger");
     HANDLE hEvtPreview  = CreateEventW(nullptr, FALSE, FALSE, L"Local\\UkePenHapticPreview");
 
-    SetConsoleCtrlHandler(CtrlHandler, TRUE);
-    auto parentWatch = UkeHubWatchParent(HubClosed);
     winrt::init_apartment(winrt::apartment_type::multi_threaded);
     LoadPenSettings();
 
@@ -1487,7 +1450,6 @@ int main(int argc, char **argv)
         Sleep(2000);
     }
 
-    UkeHubCloseParentWatch(&parentWatch);
     HANDLE hPen = g_hapticPenDev.load();
     if (hPen != INVALID_HANDLE_VALUE) {
         CancelIoEx(hPen, nullptr);
@@ -1510,4 +1472,10 @@ int main(int argc, char **argv)
         g_logHandle = INVALID_HANDLE_VALUE;
     }
     return 0;
+}
+
+extern "C" __declspec(dllexport) int HubRunRadio() noexcept
+{
+    try { return RunRadio(); }
+    catch (...) { return 1; }
 }
