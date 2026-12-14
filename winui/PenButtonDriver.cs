@@ -85,6 +85,7 @@ internal static class PenButtonDriver
         14 => (1,1,45), 15 => (1,2,67), 16 => (1,12,17),
         17 => (1,8,source switch { 110 => 110, 75 => 111, 78 => 109, _ => throw new InvalidDataException() }),
         18 => (1,9,110), 19 => ParseChord(chord), 20 => (3,0,1),
+        >= 21 and <= 25 => (3,0,id - 19),
         _ => throw new InvalidDataException("未知的按键动作。")
     };
 

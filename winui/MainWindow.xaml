@@ -71,6 +71,11 @@
                                 </ComboBox>
                                 <TextBlock x:Name="PenProfileHint" Text="连接手写笔或手动选择型号。" TextWrapping="Wrap" />
                                 <StackPanel x:Name="PenSettings" Spacing="14" Visibility="Collapsed">
+                                    <StackPanel x:Name="AirPanel" Spacing="4" Visibility="Collapsed">
+                                        <ToggleSwitch x:Name="AirToggle" Header="体感鼠标" />
+                                        <TextBlock Text="保存后，单击焦点键进入或退出鼠标模式。书写键为左键，截屏键为右键。控制台需保持运行。" TextWrapping="Wrap" />
+                                        <TextBlock Text="启用时焦点键专用于切换模式。关闭此开关并保存可恢复焦点键设置。" TextWrapping="Wrap" Opacity="0.75" />
+                                    </StackPanel>
                                     <TextBlock x:Name="DriverState" TextWrapping="Wrap" />
                                     <ToggleSwitch x:Name="PenMapping" Header="手写笔快捷动作" />
                                     <StackPanel x:Name="ProSettings" Spacing="10" Visibility="Collapsed">

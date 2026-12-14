@@ -31,6 +31,7 @@ public sealed partial class MainWindow
     private void AddButtonEditors(RegistryKey? key)
     {
         chords.Clear(); timing.Clear();
+        AirToggle.IsOn = Get(key,"AirMouseEnabled",0) != 0;
         DriverState.Text = driverMessage;
         StackPanel? extra = null;
         foreach (var f in Bindings())
@@ -60,6 +61,7 @@ public sealed partial class MainWindow
         reset.Click += (_,_) =>
         {
             PenMapping.IsOn = true;
+            AirToggle.IsOn = false;
             foreach (var f in Bindings()) penEditors[f.Key].SelectedIndex = f.Default;
             foreach (var t in Times) timing[t.Name].Value = t.Default;
         };
@@ -75,10 +77,20 @@ public sealed partial class MainWindow
             Chord: editing ? chords[f.Key].Text : key?.GetValue(f.Key + "Chord") as string ?? "")).ToArray();
         int[] ms = Times.Select(t => editing ? checked((int)timing[t.Name].Value) :
             Math.Clamp(Get(key,t.Name,t.Default),t.Min,t.Max)).ToArray();
-        var map = PenButtonDriver.Build(rows, ms[0], ms[1], ms[2]);
-        PenButtonDriver.Apply(map);
-        watchButtons = rows.Any(r => r.Action == 20);
-        driverMessage = enabled ? "驱动原生映射 · 已回读验证" : "系统原动作 · 已回读验证";
+        bool air = editing ? AirToggle.IsOn : Get(key,"AirMouseEnabled",0) != 0;
+        var normal = PenButtonDriver.Build(rows, ms[0], ms[1], ms[2]);
+        var standby = air ? PenButtonDriver.Build(rows.Where(r => r.Source != 110)
+            .Prepend(((byte)110,(byte)2,21,"")),ms[0],ms[1],ms[2]) : normal;
+        var active = PenButtonDriver.Build([(110,2,21,""), (78,0,22,""), (78,1,23,""),
+            (75,0,24,""), (75,1,25,"")],ms[0],ms[1],ms[2]);
+        if (airGate != null || entering) EndMouse();
+        PenButtonDriver.Apply(standby);
+        ordinaryMap = normal; standbyMap = standby; pointerMap = active;
+        airEnabled = air;
+        watchButtons = air || rows.Any(r => r.Action == 20);
+        idleMessage = driverMessage = air ? "体感鼠标待机 · 单击焦点键进入" :
+            enabled ? "驱动原生映射 · 已回读验证" : "系统原动作 · 已回读验证";
+        if (editing) key!.SetValue("AirMouseEnabled",air ? 1 : 0);
         if (editing)
         {
             foreach (var pair in chords) key!.SetValue(pair.Key + "Chord",pair.Value.Text);
@@ -104,14 +116,26 @@ public sealed partial class MainWindow
         {
             while (!shutdown.IsCancellationRequested)
             {
-                await Task.Delay(watchButtons ? 100 : 1000, shutdown.Token);
+                await Task.Delay(airEnabled ? 16 : watchButtons ? 100 : 500, shutdown.Token);
                 if (!watchButtons) continue;
                 try
                 {
-                    int id = await Task.Run(PenButtonDriver.PopEvent);
-                    if (id == 1 && !shutdown.IsCancellationRequested) Activate();
+                    CheckMouseConnection();
+                    for (int i = 0; i < 16; i++)
+                    {
+                        int epoch = generation;
+                        int id = await Task.Run(PenButtonDriver.PopEvent);
+                        if (id == 0 || shutdown.IsCancellationRequested || epoch != generation) break;
+                        await DispatchButton(id);
+                    }
                 }
-                catch (Exception ex) { DriverState.Text = "无法读取按键事件 · " + ex.Message; }
+                catch (Exception ex)
+                {
+                    if (shutdown.IsCancellationRequested) return;
+                    if (airGate != null) try { EndMouse(); } catch { ReleaseMouse(); }
+                    SetMouseStatus("按键事件异常 · " + ex.Message);
+                    await Task.Delay(500,shutdown.Token);
+                }
             }
         }
         catch (OperationCanceledException) { }

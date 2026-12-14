@@ -49,7 +49,13 @@ public sealed partial class MainWindow : Window
         Navigation.SelectedItem = BatteryItem;
         initialized = true;
         if (enableKeyboard) keyboard.Start();
-        Closed += (_, _) => { shutdown.Cancel(); keyboard.Dispose(); };
+        Closed += (_, _) =>
+        {
+            shutdown.Cancel();
+            if (enablePenHelpers && airEnabled)
+                try { EndMouse(true); } catch (Exception e) { System.Diagnostics.Debug.WriteLine(e); }
+            keyboard.Dispose();
+        };
         _ = PollAsync();
     }
 
@@ -346,7 +352,7 @@ public sealed partial class MainWindow : Window
         ProSettings.Visibility = Show(model == 2);
         PenProfileHint.Text = model == 0 ? "连接手写笔或手动选择型号。" :
             data.PenConnected != 0 && model == data.PenKind ? "正在编辑已连接手写笔的设置。" : "可先保存设置，连接对应型号后应用。";
-        DriverState.Visibility = Show(model == 1);
+        AirPanel.Visibility = DriverState.Visibility = Show(model == 1);
         if (displayedPen == model) return;
         displayedPen = model;
         PenActions.Children.Clear();

@@ -1015,7 +1015,7 @@ static bool ReadDockLiveSnapshot(ProDockLive &out)
     return ok;
 }
 
-static void PushBatteryToKernel(uint64_t addr, uint32_t pct, bool charging, bool docked)
+static void PushBatteryToKernel(bool standard, uint64_t addr, uint32_t pct, bool charging, bool docked)
 {
     UKE_PEN_BATTERY_INFO bi{};
     bi.Size = (ULONG)sizeof(bi);
@@ -1023,7 +1023,7 @@ static void PushBatteryToKernel(uint64_t addr, uint32_t pct, bool charging, bool
     bi.BatteryPct = (UCHAR)(pct <= 100u ? pct : 100u);
     bi.Charging = charging ? 1u : 0u;
     bi.Docked = docked ? 1u : 0u;
-    bi.Model = UKE_PEN_MODEL_P81C;
+    bi.Model = standard ? UKE_PEN_MODEL_M80P : UKE_PEN_MODEL_P81C;
     bi.VendorId = UKE_PEN_VENDOR_ID_XIAOMI;
     bi.Serial = (ULONG)(addr & 0x7FFFFFFFULL);
     (void)SendPenKernelIoctl(IOCTL_UKE_PEN_SET_BATTERY, &bi, (DWORD)sizeof(bi));
@@ -1077,21 +1077,17 @@ static uint64_t ParseMac(const char *s)
     return v;
 }
 
-static uint64_t FindPairedFocusPenPro()
+static uint64_t FindPairedFocusPen()
 {
     auto sel = BluetoothLEDevice::GetDeviceSelectorFromPairingState(true);
     auto infos = DeviceInformation::FindAllAsync(sel).get();
     uint64_t fallbackFe10Addr = 0;
     for (auto const &di : infos) {
         auto name = to_string(di.Name());
-        // Both models expose FE10. A named standard Focus Pen cannot be the Pro fallback.
-        if (name.find("Focus Pen") != std::string::npos &&
-            name.find("Focus Pen Pro") == std::string::npos &&
-            name.find("P81") == std::string::npos) continue;
         auto dev = BluetoothLEDevice::FromIdAsync(di.Id()).get();
         if (!dev) continue;
         uint64_t addr = dev.BluetoothAddress();
-        if (name.find("Focus Pen Pro") != std::string::npos ||
+        if (name == "Xiaomi Focus Pen" || name.find("Focus Pen Pro") != std::string::npos ||
             name.find("P81") != std::string::npos) {
             dev.Close();
             return addr;
@@ -1133,6 +1129,38 @@ static VOID CALLBACK HubClosed(PVOID, BOOLEAN)
     (void)CtrlHandler(0);
 }
 
+// FE11 laser state is a radio command, separate from the pen HID key report.
+// The UI owns the request. Only the connected standard pen may enter this mode.
+struct AirStream {
+    HANDLE changed = CreateEventW(nullptr, FALSE, FALSE, L"Local\\UkeAirChangedV1");
+    HANDLE wanted = CreateEventW(nullptr, TRUE, FALSE, L"Local\\UkeAirWantedV1");
+    HANDLE ready = CreateEventW(nullptr, TRUE, FALSE, L"Local\\UkeAirReadyV1");
+    bool standard = false;
+    bool active = false;
+
+    void stop() {
+        ResetEvent(ready);
+        if (active) SendFe11RawNoAck({0x50,0x01,0}, "air_stop");
+        active = false;
+        ResetEvent(wanted);
+    }
+    void sync() {
+        bool on = standard && WaitForSingleObject(wanted,0) == WAIT_OBJECT_0;
+        if (on == active) return;
+        if (!on) { stop(); return; }
+        if (SendFe11RawNoAck({0x50,0x01,1}, "air_start")) {
+            active = true;
+            SetEvent(ready);
+        }
+    }
+    ~AirStream() {
+        stop();
+        if (changed) CloseHandle(changed);
+        if (wanted) CloseHandle(wanted);
+        if (ready) CloseHandle(ready);
+    }
+};
+
 int main(int argc, char **argv)
 {
     if (GetFileType(GetStdHandle(STD_OUTPUT_HANDLE)) == FILE_TYPE_UNKNOWN &&
@@ -1167,6 +1195,7 @@ int main(int argc, char **argv)
     HANDLE hEvtFind     = CreateEventW(nullptr, FALSE, FALSE, L"Local\\UkePenFindTrigger");
     HANDLE hEvtPreview  = CreateEventW(nullptr, FALSE, FALSE, L"Local\\UkePenHapticPreview");
 
+    AirStream air;
     SetConsoleCtrlHandler(CtrlHandler, TRUE);
     auto parentWatch = UkeHubWatchParent(HubClosed);
     winrt::init_apartment(winrt::apartment_type::multi_threaded);
@@ -1195,7 +1224,8 @@ int main(int argc, char **argv)
     }
 
     while (g_running.load()) {
-        uint64_t addr = targetAddr ? targetAddr : FindPairedFocusPenPro();
+        if (air.active) air.stop();
+        uint64_t addr = targetAddr ? targetAddr : FindPairedFocusPen();
         if (addr == 0) {
             PenLiveStatus off;
             PublishPenStatus(off);
@@ -1246,7 +1276,8 @@ int main(int argc, char **argv)
 
                     PenLiveStatus live;
                     live.connected = 1;
-                    live.model = L"Xiaomi Focus Pen Pro (P81c)";
+                    air.standard = dev.Name() == L"Xiaomi Focus Pen";
+                    live.model = air.standard ? L"Xiaomi Focus Pen (M80p)" : L"Xiaomi Focus Pen Pro (P81c)";
                     live.address = FormatMacColon(addr);
 
                     PenSettings curCfg = LoadPenSettings();
@@ -1270,36 +1301,38 @@ int main(int argc, char **argv)
                     // GATT discovery may itself trigger Connected. This scope
                     // owns one initialization; a disconnect ends the scope.
                     connection->seenConnected.store(true);
-                    RunFe10Init(fe11, fe12, *exchange, hostAddr, live);
-                    live.configAckMask = ApplyOemPenConfig(fe11, fe12, *exchange, curCfg);
+                    if (!air.standard) RunFe10Init(fe11, fe12, *exchange, hostAddr, live);
+                    live.configAckMask = air.standard ? 0 : ApplyOemPenConfig(fe11, fe12, *exchange, curCfg);
                     live.bleBatteryPct = ReadBleBatteryPercent(dev);
                     ProDockLive dockNow{};
                     (void)ReadDockLiveSnapshot(dockNow);
                     uint32_t initPct = (live.bleBatteryPct != 0xFFFFFFFFu)
                         ? live.bleBatteryPct
                         : (dockNow.soc != 0xFFFFFFFFu ? dockNow.soc : 100u);
-                    PushBatteryToKernel(addr, initPct, dockNow.charging, dockNow.docked);
+                    PushBatteryToKernel(air.standard, addr, initPct, dockNow.charging, dockNow.docked);
                     bool prevDocked = dockNow.docked;
                     bool prevCharging = dockNow.charging;
                     uint32_t prevPushedPct = initPct;
                     if (prevDocked) {
                         SendFe11RawNoAck({0x51, 0x01, 0x01}, "dock_init");
                     }
-                    g_proConnected.store(true);
+                    g_proConnected.store(!air.standard);
                     PublishPenStatus(live);
                     Logf("pen_ready batt=%u docked=%d chg=%d caps=0x%04X ack=0x%02X",
                          initPct, prevDocked ? 1 : 0, prevCharging ? 1 : 0,
                          live.capFlags, live.configAckMask);
 
                     if (!runOnce) {
-                        HANDLE waits[3] = {hEvtSettings, hEvtFind, hEvtPreview};
+                        HANDLE waits[4] = {hEvtSettings, hEvtFind, hEvtPreview, air.changed};
+                        if (air.standard) SendFe11RawNoAck({0x50,0x01,0}, "air_reset");
                         uint64_t lastBattPoll = GetTickCount64();
                         uint64_t lastDockPoll = GetTickCount64();
                         while (g_running.load() && !connection->disconnected.load()) {
-                            DWORD wr = WaitForMultipleObjects(3, waits, FALSE, 500);
+                            DWORD wr = WaitForMultipleObjects(4, waits, FALSE, 500);
+                            air.sync();
                             if (wr == WAIT_OBJECT_0) {
                                 curCfg = LoadPenSettings();
-                                live.configAckMask = ApplyOemPenConfig(fe11, fe12, *exchange, curCfg);
+                                live.configAckMask = air.standard ? 0 : ApplyOemPenConfig(fe11, fe12, *exchange, curCfg);
                                 PublishPenStatus(live);
                                 Logf("settings_reloaded ack=0x%02X sqz=%u/%u hap=%u dbl=%u sld=%u tex=%u/%u",
                                      live.configAckMask, curCfg.squeezeEnable, curCfg.squeezeLevel,
@@ -1339,12 +1372,13 @@ int main(int argc, char **argv)
                                     dockChanged) {
                                     prevCharging = d.charging;
                                     prevPushedPct = effPct;
-                                    PushBatteryToKernel(addr, effPct, d.charging, prevDocked);
+                                    PushBatteryToKernel(air.standard, addr, effPct, d.charging, prevDocked);
                                 }
                             }
                         }
                     }
 
+                    air.stop();
                     g_proConnected.store(false);
                     {
                         std::lock_guard<std::mutex> lk(g_fe11Mtx);
