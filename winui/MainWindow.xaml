@@ -71,6 +71,7 @@
                                 </ComboBox>
                                 <TextBlock x:Name="PenProfileHint" Text="连接手写笔或手动选择型号。" TextWrapping="Wrap" />
                                 <StackPanel x:Name="PenSettings" Spacing="14" Visibility="Collapsed">
+                                    <TextBlock x:Name="DriverState" TextWrapping="Wrap" />
                                     <ToggleSwitch x:Name="PenMapping" Header="手写笔快捷动作" />
                                     <StackPanel x:Name="ProSettings" Spacing="10" Visibility="Collapsed">
                                         <ToggleSwitch x:Name="SqueezeEnabled" Header="轻捏手势" />

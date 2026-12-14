@@ -45,6 +45,7 @@ public sealed partial class MainWindow : Window
         KeyboardEnabled.IsOn = keyboard.Enabled;
         ShowRules();
         LoadPenSettings();
+        if (enablePenHelpers) StartButtons();
         Navigation.SelectedItem = BatteryItem;
         initialized = true;
         if (enableKeyboard) keyboard.Start();
@@ -311,9 +312,8 @@ public sealed partial class MainWindow : Window
         "无动作", "撤销", "重做", "区域截屏", "橡皮擦", "画笔", "增大笔刷", "减小笔刷",
         "上一页", "下一页", "提高音量", "降低音量", "播放／暂停", "放大", "缩小", "上下文菜单", "快速笔记", "保留系统原动作"
     ];
-    private static readonly string[] FocusActionNames = [..PenActionNames, "打开底部笔快捷菜单"];
     private static readonly (string Key, string Label, int Default)[] StandardActions =
-        [("ActM80pFocus", "焦点键", 1), ("ActM80pShot", "截屏键", 3), ("ActM80pWrite", "书写键", 4)];
+        [("ActM80pFocus", "焦点键", 18), ("ActM80pShot", "截屏键", 3), ("ActM80pWrite", "书写键", 16)];
     private static readonly (string Key, string Label, int Default)[] ProActions =
         [("ActProSqueeze", "轻捏动作", 1), ("ActProDoubleTap", "双击动作", 4),
          ("ActProSlideUp", "上滑动作", 6), ("ActProSlideDown", "下滑动作", 7)];
@@ -346,15 +346,18 @@ public sealed partial class MainWindow : Window
         ProSettings.Visibility = Show(model == 2);
         PenProfileHint.Text = model == 0 ? "连接手写笔或手动选择型号。" :
             data.PenConnected != 0 && model == data.PenKind ? "正在编辑已连接手写笔的设置。" : "可先保存设置，连接对应型号后应用。";
+        DriverState.Visibility = Show(model == 1);
         if (displayedPen == model) return;
         displayedPen = model;
         PenActions.Children.Clear();
         penEditors.Clear();
         if (model == 0) return;
         using var key = Registry.CurrentUser.OpenSubKey(PenKey);
-        foreach (var field in model == 2 ? ProActions : StandardActions)
+        PenMapping.IsOn = Get(key, model == 1 ? "MappingEnabled" : "ProMappingEnabled", 1) != 0;
+        if (model == 1) { AddButtonEditors(key); return; }
+        foreach (var field in ProActions)
         {
-            string[] actions = field.Key == "ActM80pFocus" ? FocusActionNames : PenActionNames;
+            string[] actions = PenActionNames;
             var combo = new ComboBox { Header = field.Label, ItemsSource = actions, MinWidth = 180,
                 SelectedIndex = Math.Clamp(Get(key, field.Key, field.Default), 0, actions.Length - 1) };
             penEditors.Add(field.Key, combo);
@@ -365,7 +368,14 @@ public sealed partial class MainWindow : Window
     private void SavePen(object sender, RoutedEventArgs e)
     {
         using var key = Registry.CurrentUser.CreateSubKey(PenKey);
-        key.SetValue("MappingEnabled", PenMapping.IsOn ? 1 : 0);
+        try { if (displayedPen == 1) ApplyButtons(key, true); }
+        catch (Exception ex)
+        {
+            DriverState.Text = driverMessage = "未应用 · " + ex.Message;
+            Report("无法保存手写笔设置", ex.Message, false);
+            return;
+        }
+        key.SetValue(displayedPen == 1 ? "MappingEnabled" : "ProMappingEnabled", PenMapping.IsOn ? 1 : 0);
         if (displayedPen == 2)
         {
             key.SetValue("SqueezeEnable", SqueezeEnabled.IsOn ? 1 : 0);
@@ -378,7 +388,7 @@ public sealed partial class MainWindow : Window
         foreach (var field in penEditors) key.SetValue(field.Key, field.Value.SelectedIndex);
         bool notified = Signal(@"Local\UkePenMapperSettingsChanged");
         notified |= Signal(@"Local\UkePenSettingsChanged");
-        Report("已保存手写笔设置", notified ? "已通知手写笔助手。" : "手写笔助手未运行，设置会在下次启动时读取。", true);
+        Report("已保存手写笔设置", displayedPen == 1 ? driverMessage : notified ? "已通知手写笔助手。" : "手写笔助手未运行，设置会在下次启动时读取。", true);
     }
 
     private void FindPenClicked(object sender, RoutedEventArgs e)

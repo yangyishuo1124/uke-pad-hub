@@ -81,7 +81,6 @@ enum PenActionId : uint32_t {
     PEN_ACT_CONTEXT     = 15, /* Shift+F10 */
     PEN_ACT_QUICK_NOTE  = 16, /* Win+Alt+N */
     PEN_ACT_PASSTHROUGH = 17, /* Do not intercept */
-    PEN_ACT_WINDOWS_INK = 18,
 };
 
 struct PenSettings {
@@ -101,9 +100,6 @@ struct PenSettings {
     uint32_t actProDoubleTap   = PEN_ACT_ERASER;
     uint32_t actProSlideUp     = PEN_ACT_BRUSH_UP;
     uint32_t actProSlideDown   = PEN_ACT_BRUSH_DOWN;
-    uint32_t actM80pFocus      = PEN_ACT_UNDO;
-    uint32_t actM80pShot       = PEN_ACT_SCREENSHOT;
-    uint32_t actM80pWrite      = PEN_ACT_ERASER;
 };
 
 struct PenLiveStatus {
@@ -127,17 +123,6 @@ static std::atomic<uint32_t> g_actProSlots[4] = {
     PEN_ACT_UNDO, PEN_ACT_ERASER, PEN_ACT_BRUSH_UP, PEN_ACT_BRUSH_DOWN
 };
 static constexpr UINT WM_APP_PEN_GESTURE = WM_APP + 10;
-static constexpr int kM80pHotkeyBase = 100;
-struct M80pButton {
-    UINT key;
-    uint8_t bodyCode;
-    const wchar_t *label;
-    uint32_t action = PEN_ACT_PASSTHROUGH;
-    bool registered = false;
-};
-static M80pButton g_m80pButtons[] = {
-    {VK_F19, 0x6E, L"焦点键"}, {VK_F20, 0x4B, L"截屏键"}, {VK_F18, 0x4E, L"书写键"}
-};
 static std::mutex g_fe11Mtx;
 static std::mutex g_fe11IoMtx;
 static GattCharacteristic g_fe11{nullptr};
@@ -221,7 +206,7 @@ static PenSettings LoadPenSettings()
             if (specified) *specified = true;
             return std::min<uint32_t>(val, maxV);
         };
-        s.mappingEnabled    = rd(L"MappingEnabled",    1, 1);
+        s.mappingEnabled    = rd(L"ProMappingEnabled",    1, 1);
         s.squeezeEnable     = rd(L"SqueezeEnable",     1, 1);
         s.squeezeLevel      = rd(L"SqueezeLevel",      2, 4);
         s.doubleTapEnable   = rd(L"DoubleTapEnable",   1, 1);
@@ -240,9 +225,6 @@ static PenSettings LoadPenSettings()
         s.actProDoubleTap   = rd(L"ActProDoubleTap",   PEN_ACT_ERASER,     PEN_ACT_PASSTHROUGH);
         s.actProSlideUp     = rd(L"ActProSlideUp",     PEN_ACT_BRUSH_UP,   PEN_ACT_PASSTHROUGH);
         s.actProSlideDown   = rd(L"ActProSlideDown",   PEN_ACT_BRUSH_DOWN, PEN_ACT_PASSTHROUGH);
-        s.actM80pFocus      = rd(L"ActM80pFocus",      PEN_ACT_UNDO,       PEN_ACT_WINDOWS_INK);
-        s.actM80pShot       = rd(L"ActM80pShot",       PEN_ACT_SCREENSHOT, PEN_ACT_PASSTHROUGH);
-        s.actM80pWrite      = rd(L"ActM80pWrite",      PEN_ACT_ERASER,     PEN_ACT_PASSTHROUGH);
         RegCloseKey(hKey);
     }
     {
@@ -430,7 +412,6 @@ static const wchar_t *ActionDisplayName(uint32_t act)
     case PEN_ACT_CONTEXT:     return L"右键菜单";
     case PEN_ACT_QUICK_NOTE:  return L"快速笔记";
     case PEN_ACT_PASSTHROUGH: return L"原键值透传";
-    case PEN_ACT_WINDOWS_INK: return L"打开底部笔快捷菜单";
     default:                  return L"无操作";
     }
 }
@@ -455,8 +436,6 @@ static void ExecutePenAction(uint32_t act, const wchar_t *gestureLabel)
     case PEN_ACT_ZOOM_OUT:   SendKeyChord({VK_CONTROL, VK_OEM_MINUS}); break;
     case PEN_ACT_CONTEXT:    SendKeyChord({VK_SHIFT, VK_F10}); break;
     case PEN_ACT_QUICK_NOTE: SendKeyChord({VK_LWIN, VK_LMENU, 'N'}); break;
-    // Windows uses the pen-undock shortcut to show its centered pen menu.
-    case PEN_ACT_WINDOWS_INK: SendKeyChord({VK_LWIN, VK_LCONTROL, VK_F19}); break;
     default: break;
     }
     std::wstring msg = std::wstring(gestureLabel) + L" → " + ActionDisplayName(act);
@@ -470,27 +449,6 @@ static void ExecutePenAction(uint32_t act, const wchar_t *gestureLabel)
  *   Slide Up   : HID 0x61 -> VK_NUMPAD9 or non-extended VK_PRIOR (Pogo PgUp is extended)
  *   Slide Down : HID 0x5B -> VK_NUMPAD3 or non-extended VK_NEXT  (Pogo PgDn is extended)
  */
-// The driver publishes these three shortcuts through its VHF keyboard.
-static void RefreshM80pInput(HWND hwnd, bool active)
-{
-    const auto settings = GetPenSettingsSnapshot();
-    const uint32_t actions[] = {settings.actM80pFocus, settings.actM80pShot, settings.actM80pWrite};
-    for (int i = 0; i < static_cast<int>(ARRAYSIZE(g_m80pButtons)); ++i) {
-        auto &button = g_m80pButtons[i];
-        button.action = active && settings.mappingEnabled ? actions[i] : PEN_ACT_PASSTHROUGH;
-        const bool registerKey = active && settings.mappingEnabled &&
-                                 button.action != PEN_ACT_PASSTHROUGH;
-        if (registerKey && !button.registered) {
-            button.registered = RegisterHotKey(hwnd, kM80pHotkeyBase + i,
-                                               MOD_WIN | MOD_NOREPEAT, button.key) != FALSE;
-            if (button.registered) Logf("m80p_hotkey_registered slot=%d", i);
-        } else if (!registerKey && button.registered) {
-            UnregisterHotKey(hwnd, kM80pHotkeyBase + i);
-            button.registered = false;
-        }
-    }
-}
-
 /* Keep the optional Pro keyboard hook free of registry or Bluetooth I/O. */
 static LRESULT CALLBACK PenKeyboardHookProc(int nCode, WPARAM wParam, LPARAM lParam)
 {
@@ -570,9 +528,6 @@ static LRESULT CALLBACK RawInputWndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM l
         return TRUE;
     }
     // Mapped actions are dispatched from the native body report. Absorb its legacy shortcut.
-    if (msg == WM_HOTKEY && wp >= kM80pHotkeyBase && wp < kM80pHotkeyBase + ARRAYSIZE(g_m80pButtons)) {
-        return 0;
-    }
     if (msg == WM_APP_PEN_GESTURE) {
         const int gestureKind = (int)wp;
         const uint32_t act = (uint32_t)lp;
@@ -657,64 +612,19 @@ static void InputThreadFunc()
 
     MSG msg;
     const DWORD eventCount = settingsChanged ? 1 : 0;
-    HANDLE pen = INVALID_HANDLE_VALUE;
-    uint64_t nextOpen = 0;
-    uint64_t lastBodySample = 0;
-    uint8_t lastBodyCode = 0;
-    bool m80pActive = false;
     while (g_running.load()) {
         DWORD wr = MsgWaitForMultipleObjects(eventCount, &settingsChanged, FALSE,
-                                             m80pActive ? 12 : 250, QS_ALLINPUT);
+                                             250, QS_ALLINPUT);
         if (settingsChanged && wr == WAIT_OBJECT_0) {
             LoadPenSettings();
-            RefreshM80pInput(hwnd, m80pActive);
             Logf("input_mapper_settings_reloaded");
         }
 
-        const auto now = GetTickCount64();
-        if (pen == INVALID_HANDLE_VALUE && now >= nextOpen) {
-            pen = CreateFileW(UKE_PEN_DEVICE_PATH, GENERIC_READ,
-                              FILE_SHARE_READ | FILE_SHARE_WRITE, nullptr,
-                              OPEN_EXISTING, 0, nullptr);
-            nextOpen = now + 1000;
-        }
-        UKE_PEN_STATUS status{};
-        DWORD bytes = 0;
-        const bool read = pen != INVALID_HANDLE_VALUE &&
-                          DeviceIoControl(pen, IOCTL_UKE_PEN_GET_STATUS, nullptr, 0,
-                                          &status, sizeof(status), &bytes, nullptr) &&
-                          bytes >= sizeof(status);
-        if (!read && pen != INVALID_HANDLE_VALUE) {
-            CloseHandle(pen);
-            pen = INVALID_HANDLE_VALUE;
-        }
-        const bool active = read && status.State.BleModel == UKE_PEN_MODEL_M80P;
-        if (active != m80pActive) {
-            m80pActive = active;
-            lastBodySample = status.State.BleBodySamples;
-            lastBodyCode = status.State.LastBodyCode;
-            RefreshM80pInput(hwnd, m80pActive);
-        } else if (active && status.State.BleBodySamples != lastBodySample) {
-            const uint8_t code = status.State.LastBodyCode;
-            const bool pressed = status.State.BleBodySamples > lastBodySample &&
-                (code != lastBodyCode || status.State.BleBodySamples - lastBodySample > 1);
-            lastBodySample = status.State.BleBodySamples;
-            lastBodyCode = code;
-            if (pressed) {
-                for (const auto &button : g_m80pButtons) {
-                    if (button.bodyCode == code && button.action != PEN_ACT_PASSTHROUGH) {
-                        Logf("m80p_action code=0x%02X act=%u", code, button.action);
-                        ExecutePenAction(button.action, button.label);
-                    }
-                }
-            }
-        }
         if (wr == WAIT_OBJECT_0 + eventCount) {
             while (PeekMessageW(&msg, nullptr, 0, 0, PM_REMOVE)) {
                 if (msg.message == WM_QUIT) {
                     if (g_dispPowerNotify) { UnregisterPowerSettingNotification(g_dispPowerNotify); g_dispPowerNotify = nullptr; }
                     if (g_kbdHook) { UnhookWindowsHookEx(g_kbdHook); g_kbdHook = nullptr; }
-                    if (pen != INVALID_HANDLE_VALUE) CloseHandle(pen);
                     if (settingsChanged) CloseHandle(settingsChanged);
                     DestroyWindow(hwnd);
                     return;
@@ -726,7 +636,6 @@ static void InputThreadFunc()
     }
     if (g_dispPowerNotify) { UnregisterPowerSettingNotification(g_dispPowerNotify); g_dispPowerNotify = nullptr; }
     if (g_kbdHook) { UnhookWindowsHookEx(g_kbdHook); g_kbdHook = nullptr; }
-    if (pen != INVALID_HANDLE_VALUE) CloseHandle(pen);
     if (settingsChanged) CloseHandle(settingsChanged);
     DestroyWindow(hwnd);
 }
