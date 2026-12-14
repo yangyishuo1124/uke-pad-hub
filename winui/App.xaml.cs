@@ -27,15 +27,16 @@ public partial class App : Application
                 return;
             }
             instance = new Mutex(true, startupLog is null ? @"Local\UkePad7HubSingleton" : @"Local\UkePadHubWinUIValidation", out bool first);
+            bool silent = Environment.GetCommandLineArgs().Contains("--silent");
             if (!first)
             {
-                if (startupLog is null) showRequest.Set();
+                if (!silent && startupLog is null) showRequest.Set();
                 instance.Dispose();
                 Exit();
                 return;
             }
             window = new MainWindow(enableKeyboard: startupLog is null,
-                enablePenHelpers: startupLog is null || Environment.GetEnvironmentVariable("UKE_HUB_TEST_HELPERS") == "1");
+                enablePenServices: startupLog is null || Environment.GetEnvironmentVariable("UKE_HUB_TEST_HELPERS") == "1");
             if (startupLog is null)
             {
                 var dispatcher = window.DispatcherQueue;
@@ -49,14 +50,23 @@ public partial class App : Application
                 instance.ReleaseMutex();
                 instance.Dispose();
             };
-            window.Activate();
+            if (!silent || !window.TrayReady) window.Activate();
             Log("Activated WinUI window.");
+            if (startupLog != null && Environment.GetCommandLineArgs().Contains("--smoke"))
+                _ = SmokeAsync(window);
         }
         catch (Exception error)
         {
             Log(error.ToString());
             throw;
         }
+    }
+
+    private async Task SmokeAsync(MainWindow hub)
+    {
+        try { await hub.VerifyPages(Log); Log("PASS"); }
+        catch (Exception ex) { Log(ex.ToString()); }
+        finally { hub.Close(); }
     }
 
     private void Log(string message)

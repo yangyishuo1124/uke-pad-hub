@@ -10,3 +10,6 @@ __pycache__/
 /winui/bin/
 /winui/obj/
 /winui/native/
+
+/tests/bin/
+/tests/obj/

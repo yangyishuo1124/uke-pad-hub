@@ -9,7 +9,7 @@ internal record KeyboardRule(uint Trigger, int Action, uint Target, bool Enabled
 
 internal sealed class KeyboardService : IDisposable
 {
-    private const string Settings = @"Software\UkePadHub";
+    private readonly string Settings;
     private const uint Ctrl = 1u << 16, Alt = 1u << 17, Shift = 1u << 18, Win = 1u << 19;
     public static readonly string[] Actions = ["映射到按键", "区域截屏", "任务视图", "显示桌面", "静音", "播放／暂停",
         "下一曲", "上一曲", "调亮键盘背光", "调暗键盘背光"];
@@ -22,8 +22,9 @@ internal sealed class KeyboardService : IDisposable
     private readonly uint[] held = new uint[256];
     private readonly bool[] consumed = new bool[256];
 
-    public KeyboardService()
+    public KeyboardService(string settings = @"Software\UkePadHub")
     {
+        Settings = settings;
         callback = OnKeyboard;
         using var key = Registry.CurrentUser.OpenSubKey(Settings);
         Enabled = key?.GetValue("RemapEnabled") is not 0;
@@ -36,7 +37,7 @@ internal sealed class KeyboardService : IDisposable
             Rules.Add(new(BitConverter.ToUInt32(bytes, 0), action, BitConverter.ToUInt32(bytes, 8),
                           BitConverter.ToUInt32(bytes, 12) != 0));
         }
-        if (key?.GetValue("KbdBlDefaultsSeeded") is not 1)
+        if (key?.GetValue("RuleCount") is null && key?.GetValue("KbdBlDefaultsSeeded") is not 1)
         {
             foreach (var rule in new[] { new KeyboardRule(Win | Ctrl | 0x26, 8, 0, true), new KeyboardRule(Win | Ctrl | 0x28, 9, 0, true) })
                 if (!Rules.Any(existing => existing.Trigger == rule.Trigger)) Rules.Add(rule);
@@ -63,7 +64,7 @@ internal sealed class KeyboardService : IDisposable
         using var key = Registry.CurrentUser.CreateSubKey(Settings);
         key.SetValue("RemapEnabled", Enabled ? 1 : 0);
         key.SetValue("KbdBlDefaultsSeeded", 1);
-        key.SetValue("RuleCount", Rules.Count);
+        int oldCount = Math.Clamp(key.GetValue("RuleCount") as int? ?? 0, 0, 1024);
         for (int i = 0; i < Rules.Count; i++)
         {
             var rule = Rules[i];
@@ -72,6 +73,9 @@ internal sealed class KeyboardService : IDisposable
             Buffer.BlockCopy(values, 0, bytes, 0, bytes.Length);
             key.SetValue($"Rule{i}", bytes);
         }
+        key.SetValue("RuleCount", Rules.Count);
+        for (int i = Rules.Count; i < oldCount; ++i) key.DeleteValue($"Rule{i}", false);
+        key.Flush();
     }
 
     public void RefreshBacklight()
@@ -133,7 +137,7 @@ internal sealed class KeyboardService : IDisposable
         if (up || Editing || !Enabled) return CallNextHookEx(hook, code, message, data);
         if (consumed[vk])
         {
-            if (held[vk] != 0) Emit(held[vk], false);
+            // Ignore auto-repeat.
             return 1;
         }
         uint combo = vk | Modifiers();

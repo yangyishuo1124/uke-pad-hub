@@ -21,15 +21,29 @@
                 <NavigationViewItem Content="键盘快捷键" Tag="keyboard" ><NavigationViewItem.Icon><FontIcon Glyph="&#xE765;" /></NavigationViewItem.Icon></NavigationViewItem>
                 <NavigationViewItem Content="设备状态" Tag="diagnostics" ><NavigationViewItem.Icon><FontIcon Glyph="&#xE9D9;" /></NavigationViewItem.Icon></NavigationViewItem>
                 <NavigationViewItem Content="红外" Tag="ir" ><NavigationViewItem.Icon><FontIcon Glyph="&#xE957;" /></NavigationViewItem.Icon></NavigationViewItem>
-                <NavigationViewItem Content="高级" Tag="advanced"><NavigationViewItem.Icon><FontIcon Glyph="&#xE713;" /></NavigationViewItem.Icon></NavigationViewItem>
+                <NavigationViewItem Content="软件设置" Tag="alerts"><NavigationViewItem.Icon><FontIcon Glyph="&#xE713;" /></NavigationViewItem.Icon></NavigationViewItem>
             </NavigationView.MenuItems>
-            <NavigationView.PaneFooter>
-                <Button Content="完全退出" Click="QuitHub" Margin="8,0,8,12" ToolTipService.ToolTip="停止体感鼠标并退出控制台和笔助手" />
-            </NavigationView.PaneFooter>
-            <ScrollViewer x:Name="PageScroll" HorizontalScrollMode="Disabled" VerticalScrollBarVisibility="Auto">
-                <StackPanel MaxWidth="850" Padding="28,24,28,36" Spacing="16" HorizontalAlignment="Stretch">
+            <NavigationView.FooterMenuItems>
+                <NavigationViewItem Content="关于" Tag="about"><NavigationViewItem.Icon><FontIcon Glyph="&#xE946;"/></NavigationViewItem.Icon></NavigationViewItem>
+            </NavigationView.FooterMenuItems>
+            <ScrollViewer x:Name="PageScroll" HorizontalScrollMode="Disabled" VerticalScrollBarVisibility="Visible" HorizontalContentAlignment="Stretch">
+                <StackPanel  Padding="28,24,28,36" Spacing="16" HorizontalAlignment="Stretch">
                     <TextBlock x:Name="PageTitle" Text="电池与充电" Style="{StaticResource TitleTextBlockStyle}" />
                     <InfoBar x:Name="Feedback" IsClosable="True" />
+                    <StackPanel x:Name="AlertsPage" Visibility="Collapsed" Spacing="14">
+                        <Border Style="{StaticResource Card}">
+                            <StackPanel Spacing="14">
+                                <TextBlock Text="启动与后台" Style="{StaticResource SubtitleTextBlockStyle}"/>
+                                <ToggleSwitch x:Name="SilentStartup" Header="登录 Windows 后静默启动" Toggled="StartupChanged"/>
+                                <Button Content="创建或更新桌面快捷方式" Click="CreateShortcut"/>
+                                <ToggleSwitch x:Name="AlertsEnabled" Header="弹窗提醒" Toggled="AlertChanged"/>
+                                <ToggleSwitch x:Name="PenAlerts" Header="手写笔吸附、取下和位置异常" Toggled="AlertChanged"/>
+                                <ToggleSwitch x:Name="PowerAlerts" Header="电源接入、充电功率和协议变化" Toggled="AlertChanged"/>
+                                <ToggleSwitch x:Name="BackgroundMode" Header="关闭窗口时隐藏到托盘" Toggled="AlertChanged"/>
+                                <Button Content="预览提醒" Click="PreviewAlert"/>
+                            </StackPanel>
+                        </Border>
+                    </StackPanel>
                     <StackPanel x:Name="BatteryPage" Spacing="12">
                         <Border Style="{StaticResource Card}">
                             <StackPanel Spacing="10">
@@ -42,6 +56,7 @@
                         <Border Style="{StaticResource Card}">
                             <StackPanel Spacing="12">
                                 <TextBlock Text="充电设置" Style="{StaticResource SubtitleTextBlockStyle}" />
+                                <TextBlock x:Name="AdapterInfo" TextWrapping="Wrap"/>
                                 <TextBlock x:Name="ChargeProtocol" Text="充电协议 · 正在读取…" TextWrapping="Wrap" />
                                 <ComboBox x:Name="ChargeSpeed" Header="充电模式" SelectedIndex="1" MinWidth="180">
                                     <x:String>低温慢充</x:String><x:String>原厂智能快充</x:String><x:String>极速快充</x:String>
@@ -60,10 +75,11 @@
                                 <TextBlock x:Name="PenStatus" TextWrapping="Wrap" />
                                 <TextBlock x:Name="PenPower" Text="电量未知" />
                                 <ProgressBar x:Name="PenBar" Minimum="0" Maximum="100" Visibility="Collapsed" />
+                                <TextBlock x:Name="PairState" TextWrapping="Wrap"/>
+                                <Button x:Name="RetryButton" Content="重新检测并配对" Click="RetryPair"/>
+                                <TextBlock x:Name="ButtonStatus" TextWrapping="Wrap"/>
                                 <TextBlock x:Name="PenHelperHint" TextWrapping="Wrap" />
-                                <TextBlock x:Name="FilterHint" TextWrapping="Wrap" Visibility="Collapsed" />
-                                <Button x:Name="RepairFilter" Content="修复 M80p 按键映射" Click="RepairFilterClicked" Visibility="Collapsed" />
-                                <Button x:Name="StartPenHelpers" Content="启动笔助手" Click="StartPenHelpersClicked" Visibility="Collapsed" />
+                                <Button x:Name="StartPenServices" Content="启动笔助手" Click="StartPenServicesClicked" Visibility="Collapsed" />
                                 <Button x:Name="BluetoothSettings" Content="打开蓝牙设置" Click="OpenBluetoothSettings" Visibility="Collapsed" />
                                 <Button x:Name="FindPen" Content="查找触控笔" Click="FindPenClicked" Visibility="Collapsed" />
                             </StackPanel>
@@ -92,11 +108,10 @@
                                 </StackPanel>
                             </StackPanel>
                         </Border>
-                    </StackPanel>
-                    <StackPanel x:Name="AdvancedPage" Spacing="12" Visibility="Collapsed">
+
                         <Border Style="{StaticResource Card}">
                             <StackPanel Spacing="16">
-                                <TextBlock Text="手势计时" Style="{StaticResource SubtitleTextBlockStyle}"/>
+                                <TextBlock Text="高级 · 手势计时" Style="{StaticResource SubtitleTextBlockStyle}"/>
                                 <TextBlock Text="适用于焦点触控笔 M80p。仅在按键配置了双击动作时，单击才会等待双击间隔结束。" TextWrapping="Wrap"/>
                                 <StackPanel x:Name="TimingFields" Spacing="18"/>
                                 <StackPanel Orientation="Horizontal" Spacing="12">
@@ -126,7 +141,22 @@
                         </Border>
                     </StackPanel>
                     <StackPanel x:Name="DiagnosticsPage" Spacing="12" Visibility="Collapsed">
-                        <Border Style="{StaticResource Card}"><StackPanel x:Name="DiagnosticsRows" Spacing="16" /></Border>
+                        <Border Style="{StaticResource Card}"><StackPanel x:Name="DiagnosticsRows" Spacing="16"><TextBlock Text="驱动诊断" Style="{StaticResource SubtitleTextBlockStyle}"/>                                <TextBlock x:Name="FilterHint" TextWrapping="Wrap" Visibility="Collapsed" />
+                                <Button x:Name="RepairFilter" Content="修复 M80p 按键映射" Click="RepairFilterClicked" Visibility="Collapsed" />
+</StackPanel></Border>
+                    </StackPanel>
+                    <StackPanel x:Name="AboutPage" Visibility="Collapsed" Spacing="14">
+                        <Border Style="{StaticResource Card}"><StackPanel Spacing="10">
+                            <Image x:Name="Brand" Width="92" Height="92" HorizontalAlignment="Left"/>
+                            <TextBlock Text="UkePadHub" Style="{StaticResource TitleTextBlockStyle}"/>
+                            <TextBlock x:Name="BuildLabel"/>
+                            <HyperlinkButton Content="维护者 · yangyishuo1124" NavigateUri="https://github.com/yangyishuo1124"/>
+                            <HyperlinkButton Content="原项目 · MuxYang / uke-woa-tools" NavigateUri="https://github.com/MuxYang/uke-woa-tools"/>
+                            <HyperlinkButton Content="当前控制台 · uke-pad-hub" NavigateUri="https://github.com/yangyishuo1124/uke-pad-hub"/>
+                            <HyperlinkButton Content="驱动仓库 · uke-woa-repository" NavigateUri="https://github.com/yangyishuo1124/uke-woa-repository"/>
+                            <TextBlock Text="感谢原项目和 UKE WoA Contributors 及所有贡献者。" TextWrapping="Wrap"/>
+                            <Expander Header="MIT 开源许可全文" HorizontalAlignment="Stretch"><TextBlock x:Name="LicenseText" TextWrapping="Wrap" IsTextSelectionEnabled="True"/></Expander>
+                        </StackPanel></Border>
                     </StackPanel>
                     <StackPanel x:Name="IrPage" Spacing="12" Visibility="Collapsed">
                         <Border Style="{StaticResource Card}">

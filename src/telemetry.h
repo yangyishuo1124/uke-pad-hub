@@ -46,6 +46,7 @@ struct Telemetry {
 
     /* Pen dock & BLE live status */
     int    penDockSoc     = -1;
+    bool   dockMismatch = false;
     bool   penDockKnown   = false;
     bool   penDocked      = false;
     unsigned penKind      = 0;

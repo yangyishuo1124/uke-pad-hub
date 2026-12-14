@@ -49,7 +49,7 @@ Telemetry ReadTelemetry() {
         return true;
     };
 
-    rb(kBat, L"SocPercent",       result.socPct);
+    if (!rb(kBat, L"SocPercent", result.socPct)) result.socPct = -1;
     rb(kBat, L"VbatMv",           result.vbatMv);
     rb(kBat, L"IbatMa",           result.ibatMa);
     rb(kBat, L"RateMw",           result.rateMw);
@@ -104,6 +104,9 @@ Telemetry ReadTelemetry() {
             now - dock.interruptTime <= 100000000ULL) {
             result.penDockKnown = (dock.valid & 24u) == 24u;
             result.penDocked = result.penDockKnown && dock.hall3 == 0 && dock.hall4 == 1;
+            result.dockMismatch = result.penDockKnown && !result.penDocked &&
+                (dock.valid & 3u) == 3u && (dock.macLow || dock.macHigh) &&
+                dock.hall3 == dock.hall4 && dock.hall3 <= 1;
             if (result.penDocked && (dock.valid & 4u) && dock.soc <= 100u)
                 result.penDockSoc = static_cast<int>(dock.soc);
         }
@@ -188,7 +191,7 @@ Telemetry ReadTelemetry() {
 
     SYSTEM_POWER_STATUS sps{};
     if (GetSystemPowerStatus(&sps)) {
-        if (result.socPct == 0 && sps.BatteryLifePercent <= 100) result.socPct = sps.BatteryLifePercent;
+        if (result.socPct < 0 && sps.BatteryLifePercent <= 100) result.socPct = sps.BatteryLifePercent;
     }
 
     result.isCharging = (result.usbPresent != 0) || ((result.powerState & 0x05) != 0) || (sps.ACLineStatus == 1);

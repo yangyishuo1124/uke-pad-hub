@@ -50,7 +50,6 @@
 #include <appmodel.h>
 
 #if defined(_MSC_VER) && !defined(UKE_CONSOLE_BUILD)
-#pragma comment(linker, "/SUBSYSTEM:WINDOWS /ENTRY:mainCRTStartup")
 #endif
 #include <cfgmgr32.h>
 #include <setupapi.h>
@@ -82,7 +81,6 @@
 #include <vector>
 
 #include "autopair_core.h"
-#include "../../HubLifetime.h"
 #include "../../bridge/uke_bridge_core.h"
 
 using namespace ukepen::autopair;
@@ -353,6 +351,16 @@ public:
 
 private:
     void Write(const char* level, const std::string& message) {
+        DWORD stage = 0;
+        if (message.starts_with("event=waiting_for_charger_identity")) stage = 1;
+        else if (message.starts_with("event=pair_requested")) stage = 2;
+        else if (message.starts_with("event=pair_failed")) stage = 3;
+        else if (message.starts_with("event=pair_result status=Paired") ||
+                 message.starts_with("event=pair_result status=AlreadyPaired")) stage = 4;
+        else if (message.starts_with("event=hid_verify_failed")) stage = 5;
+        else if (message.starts_with("event=native_hid_present")) stage = 6;
+        if (stage) RegSetKeyValueW(HKEY_CURRENT_USER, L"Software\\XiaomiPad7WoA\\PenStatus",
+                                   L"PairProgress", REG_DWORD, &stage, sizeof(stage));
         const std::string timestamp = UtcTimestamp();
         std::string safeLine;
         safeLine.reserve(std::min<std::size_t>(message.size(), 2000) + 48);
@@ -1830,37 +1838,18 @@ void StartDeviceWatcher(AppState& app) {
     }
 }
 
-BOOL WINAPI ConsoleCtrlHandler(DWORD type) {
-    switch (type) {
-    case CTRL_C_EVENT:
-    case CTRL_BREAK_EVENT:
-    case CTRL_CLOSE_EVENT:
-    case CTRL_SHUTDOWN_EVENT:
-        if (g_stopEvent != nullptr) SetEvent(g_stopEvent);
-        return TRUE;
-    default:
-        return FALSE;
-    }
-}
+std::atomic<bool> retryPair{false};
+} // namespace
 
-}  // namespace
-
-static VOID CALLBACK HubClosed(PVOID, BOOLEAN)
+extern "C" __declspec(dllexport) void HubRetryPair()
 {
-    SetEvent(g_stopEvent);
+    retryPair.store(true);
 }
 
-int main(int argc, char** argv) {
+static int RunPairing(int argc, char **argv) {
     winrt::handle instance{CreateMutexW(nullptr, FALSE, L"Local\\UkePenAutoPair")};
     if (!instance) return 3;
     if (GetLastError() == ERROR_ALREADY_EXISTS) return 0;
-    if (GetFileType(GetStdHandle(STD_OUTPUT_HANDLE)) == FILE_TYPE_UNKNOWN &&
-        AttachConsole(ATTACH_PARENT_PROCESS)) {
-        FILE* fp = nullptr;
-        freopen_s(&fp, "CONOUT$", "w", stdout);
-        freopen_s(&fp, "CONOUT$", "w", stderr);
-    }
-
     Options options;
     if (!ParseOptions(argc, argv, &options)) {
         PrintUsage();
@@ -1876,7 +1865,7 @@ int main(int argc, char** argv) {
         return 2;
     }
     if (const wchar_t* local = _wgetenv(L"LOCALAPPDATA")) {
-        if (_wgetenv(L"UKE_HUB_PARENT_PID") && options.logPath == kDefaultLogPath)
+        if (options.logPath == kDefaultLogPath)
             options.logPath = (std::filesystem::path(local) / L"UkePadHub" / L"PenAutoPair.log").wstring();
     }
     UINT32 packageNameLength = 0;
@@ -1908,12 +1897,11 @@ int main(int argc, char** argv) {
         return 3;
     }
 
-    g_stopEvent = CreateEventW(nullptr, TRUE, FALSE, nullptr);
+    g_stopEvent = CreateEventW(nullptr, TRUE, FALSE, L"Local\\UkeHubPairStop");
     if (g_stopEvent == nullptr) {
         std::fprintf(stderr, "CreateEvent failed: %lu\n", GetLastError());
         return 3;
     }
-    SetConsoleCtrlHandler(ConsoleCtrlHandler, TRUE);
 
     auto app = std::make_unique<AppState>(options);
     if (!app->logger.Open(options.logPath)) {
@@ -1936,7 +1924,6 @@ int main(int argc, char** argv) {
         g_stopEvent = nullptr;
         return 4;
     }
-    auto parentWatch = UkeHubWatchParent(HubClosed);
 
     const std::int64_t startedAtMs = NowMs();
     if (options.requireAttach && !options.explicitAddress) {
@@ -1956,7 +1943,6 @@ int main(int argc, char** argv) {
             const bool expired = options.durationSeconds &&
                 NowMs() - startedAtMs >= static_cast<std::int64_t>(options.durationSeconds) * 1000;
             if (expired || WaitForSingleObject(g_stopEvent, 1000) == WAIT_OBJECT_0) {
-                UkeHubCloseParentWatch(&parentWatch);
                 CloseHandle(g_stopEvent);
                 g_stopEvent = nullptr;
                 app->logger.Info("event=stop_without_docked_pen");
@@ -2033,6 +2019,15 @@ int main(int argc, char** argv) {
         const DWORD wait = WaitForSingleObject(g_stopEvent, 1000);
         if (wait == WAIT_OBJECT_0) break;
 
+        if (!app->operationInFlight.load() && retryPair.exchange(false)) {
+            {
+                std::lock_guard<std::mutex> lock(app->coreMutex);
+                app->core = AutoPairCore(MakeCoreConfig(options));
+                app->hidVerified.store(false);
+            }
+            RefreshChargerState(*app);
+            RequestPresenceCheck(*app, "manual_retry");
+        }
         if (NowMs() >= nextChargerRefreshMs) {
             RefreshChargerState(*app);
             nextChargerRefreshMs = NowMs() + kChargerRefreshMs;
@@ -2107,7 +2102,6 @@ int main(int argc, char** argv) {
     }
 
     app->shuttingDown.store(true);
-    UkeHubCloseParentWatch(&parentWatch);
     app->logger.Info("event=stop");
     if (app->deviceWatcherStarted) {
         try {
@@ -2169,4 +2163,12 @@ int main(int argc, char** argv) {
      * late threadpool callback racing destruction. */
     (void)app.release();
     return exitCode;
+}
+
+extern "C" __declspec(dllexport) int HubRunPairing(int dryRun) noexcept
+{
+    char name[] = "pair", attach[] = "--require-attach", dry[] = "--dry-run";
+    char* args[] = {name, attach, dry};
+    try { return RunPairing(dryRun ? 3 : 2, args); }
+    catch (...) { return 1; }
 }

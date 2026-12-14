@@ -1,5 +1,7 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
+    <ApplicationIcon>Hub.ico</ApplicationIcon>
+    <Version>1.1.0</Version>
     <OutputType>WinExe</OutputType>
     <TargetFramework>net8.0-windows10.0.19041.0</TargetFramework>
     <SupportedOSPlatformVersion>10.0.19041.0</SupportedOSPlatformVersion>
@@ -21,13 +23,11 @@
     <HardwareBridgePath Condition="'$(HardwareBridgePath)' == ''">native/UkeHardware.dll</HardwareBridgePath>
   </PropertyGroup>
   <ItemGroup>
+    <Content Include="Hub.ico;Hub.png" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest"/>
+    <Content Include="../LICENSES/*.txt" Link="LICENSES/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest"/>
+    <Content Include="../LICENSE" Link="LICENSE.txt" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest"/>
     <PackageReference Include="Microsoft.WindowsAppSDK" Version="1.8.260921001" />
     <Content Include="$(HardwareBridgePath)" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" Link="UkeHardware.dll" />
-  </ItemGroup>
-  <ItemGroup Condition="'$(PenHelpersPath)' != ''">
-    <Content Include="$(PenHelpersPath)/UkePenBridge.exe;$(PenHelpersPath)/UkePenProRadio.exe;$(PenHelpersPath)/UkePenAutoPair.exe"
-             Link="PenHelpers/%(Filename)%(Extension)"
-             CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
   </ItemGroup>
   <Target Name="CopyWinUIResourcesToPublish" AfterTargets="Publish">
     <ItemGroup>

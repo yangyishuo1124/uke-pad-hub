@@ -36,7 +36,6 @@
 
 #include "uke_pen_abi.h"
 #include "uke_bridge_core.h"
-#include "../HubLifetime.h"
 
 #define UKE_TOUCH_REPORT_ID_INPUT 0x01U
 #define UKE_TOUCH_MAX_CONTACTS 10U
@@ -968,18 +967,9 @@ static void RequestStop(void)
     }
 }
 
-static VOID CALLBACK HubClosed(PVOID context, BOOLEAN timedOut)
+__declspec(dllexport) void HubStopBridge(void)
 {
-    UNREFERENCED_PARAMETER(context);
-    UNREFERENCED_PARAMETER(timedOut);
     RequestStop();
-}
-
-static BOOL WINAPI CtrlHandler(DWORD type)
-{
-    UNREFERENCED_PARAMETER(type);
-    RequestStop();
-    return TRUE;
 }
 
 static int InjectDemo(void)
@@ -1176,7 +1166,6 @@ static int RunBridge(int seconds, BOOL dumpOnly)
     BOOL suspended = FALSE;
     int i;
     int rc = 0;
-    UkeHubParentWatch parentWatch;
 
     if (!dumpOnly) {
         DWORD mutexErr = ERROR_SUCCESS;
@@ -1222,7 +1211,6 @@ static int RunBridge(int seconds, BOOL dumpOnly)
     now = GetTickCount64();
     end = (seconds > 0) ? (now + (ULONGLONG)seconds * 1000ULL) : 0ULL;
     UkeBridgeBackoffInit(&backoff, now);
-    parentWatch = UkeHubWatchParent(HubClosed);
 
     while (InterlockedCompareExchange(&g_run, 1, 1) != 0) {
         HANDLE waitHandles[MAX_READERS + 2];
@@ -1408,7 +1396,6 @@ static int RunBridge(int seconds, BOOL dumpOnly)
         }
         PrintStatus();
     }
-    UkeHubCloseParentWatch(&parentWatch);
     CloseReaders(readers, count);
     CleanupDeviceNotify();
     if (g_stopEvent != NULL) {
@@ -1420,7 +1407,7 @@ static int RunBridge(int seconds, BOOL dumpOnly)
     return rc;
 }
 
-int main(int argc, char **argv)
+static int RunBridgeOptions(int argc, char **argv)
 {
     int i;
     int rc = 0;
@@ -1433,7 +1420,6 @@ int main(int argc, char **argv)
 
     QueryPerformanceFrequency(&g_qpcFreq);
     InitializeCriticalSection(&g_logLock);
-    SetConsoleCtrlHandler(CtrlHandler, TRUE);
 
     sprintf_s(logPath, sizeof(logPath), "uke_pen_bridge_%lu.jsonl",
               (unsigned long)GetCurrentProcessId());
@@ -1532,4 +1518,10 @@ int main(int argc, char **argv)
     }
     DeleteCriticalSection(&g_logLock);
     return rc;
+}
+
+__declspec(dllexport) int HubRunBridge(void)
+{
+    char *args[] = {"bridge", "--ble-only", "--no-log"};
+    return RunBridgeOptions(3, args);
 }

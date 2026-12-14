@@ -16,11 +16,9 @@
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
 #include "uke_pen_abi.h"
-#include "../HubLifetime.h"
 #include "uke_pen_radio_proto.h"
 
 #if defined(_MSC_VER) && !defined(UKE_CONSOLE_BUILD)
-#pragma comment(linker, "/SUBSYSTEM:WINDOWS /ENTRY:mainCRTStartup")
 #endif
 
 #include <winrt/Windows.Foundation.h>
@@ -510,6 +508,49 @@ static int IdentifyPenRawDevice(HANDLE hDevice)
     return 0;
 }
 
+// Windows owns the keyboard collection. Only forward reports from a verified pen.
+static void ForwardPenKey(HWND hwnd, int model, const RAWKEYBOARD &key)
+{
+    const bool extended = (key.Flags & RI_KEY_E0) != 0;
+    const bool down = (key.Flags & RI_KEY_BREAK) == 0;
+    UCHAR usage = 0;
+    int gesture = 0;
+    if (key.VKey == VK_F19) { usage = 0x6E; gesture = 1; }
+    else if (model == 1 && key.VKey == VK_PRIOR) usage = 0x4B;
+    else if (model == 1 && key.VKey == VK_NEXT) usage = 0x4E;
+    else if (model == 2 && key.VKey == VK_RETURN && extended) { usage = 0x58; gesture = 2; }
+    else if (model == 2 && (key.VKey == VK_NUMPAD9 || (key.VKey == VK_PRIOR && !extended))) { usage = 0x61; gesture = 3; }
+    else if (model == 2 && (key.VKey == VK_NUMPAD3 || (key.VKey == VK_NEXT && !extended))) { usage = 0x5B; gesture = 4; }
+    if (!usage) return;
+
+    static UCHAR held[3]{};
+    if (down ? held[model] == usage : held[model] != usage) return;
+    held[model] = down ? usage : 0;
+    HANDLE device = CreateFileW(UKE_PEN_DEVICE_PATH, GENERIC_READ | GENERIC_WRITE,
+        FILE_SHARE_READ | FILE_SHARE_WRITE, nullptr, OPEN_EXISTING, 0, nullptr);
+    DWORD error = device == INVALID_HANDLE_VALUE ? GetLastError() : ERROR_SUCCESS;
+    if (device != INVALID_HANDLE_VALUE) {
+        UKE_PEN_SUBMIT report{};
+        report.Size = sizeof(report);
+        report.Version = UKE_PEN_ABI_VERSION;
+        report.Kind = UKE_PEN_SUBMIT_BLE;
+        report.BleReportId = UKE_PEN_BLE_ID_BODY;
+        report.BleBodyLen = UKE_PEN_BLE_BODY_LEN_BODY;
+        report.BleBody[0] = held[model];
+        DWORD bytes = 0;
+        if (!DeviceIoControl(device, IOCTL_UKE_PEN_SUBMIT, &report, sizeof(report),
+                             nullptr, 0, &bytes, nullptr)) error = GetLastError();
+        CloseHandle(device);
+    }
+    static DWORD count = 0;
+    DWORD sample[] = {++count, static_cast<DWORD>(model), usage, down ? 1u : 0u, error, GetCurrentProcessId()};
+    RegSetKeyValueW(HKEY_CURRENT_USER, kRegPenStatus, L"ButtonEvent", REG_BINARY, sample, sizeof(sample));
+    if (!down || !g_actMapEnabled.load()) return;
+    if (model == 2 && !g_enableLegacyKeyHook) {
+        PostMessageW(hwnd, WM_APP_PEN_GESTURE, gesture, g_actProSlots[gesture - 1].load());
+    } // M80p actions belong exclusively to the HID driver.
+}
+
 static constexpr GUID kGuidConsoleDisplayState{
     0x6FE69556u, 0x704Au, 0x47A0u, {0x8Fu, 0x24u, 0xC2u, 0x8Du, 0x93u, 0x6Fu, 0xDAu, 0x47u}
 };
@@ -555,12 +596,7 @@ static LRESULT CALLBACK RawInputWndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM l
                 if (ri->header.dwType == RIM_TYPEKEYBOARD) {
                     int penKind = IdentifyPenRawDevice(ri->header.hDevice);
                     const RAWKEYBOARD &kb = ri->data.keyboard;
-                    const bool isDown = (kb.Flags & RI_KEY_BREAK) == 0;
-                    if (penKind == 1 && isDown) {
-                        Logf("m80p_key vkey=0x%02X make=0x%02X flags=0x%02X", kb.VKey, kb.MakeCode, kb.Flags);
-                    } else if (penKind == 2 && isDown) {
-                        Logf("p81c_raw vkey=0x%02X make=0x%02X flags=0x%02X", kb.VKey, kb.MakeCode, kb.Flags);
-                    }
+                    if (penKind == 2) ForwardPenKey(hwnd, penKind, kb);
                 }
             }
         }
@@ -1062,20 +1098,7 @@ static void HapticBridgeThreadFunc()
     }
 }
 
-static uint64_t ParseMac(const char *s)
-{
-    uint64_t v = 0;
-    for (; *s; ++s) {
-        if (*s == ':' || *s == '-') continue;
-        uint64_t d = 0;
-        if (*s >= '0' && *s <= '9') d = (uint64_t)(*s - '0');
-        else if (*s >= 'a' && *s <= 'f') d = (uint64_t)(*s - 'a' + 10);
-        else if (*s >= 'A' && *s <= 'F') d = (uint64_t)(*s - 'A' + 10);
-        else return 0;
-        v = (v << 4) | d;
-    }
-    return v;
-}
+
 
 static uint64_t FindPairedFocusPen()
 {
@@ -1124,7 +1147,7 @@ static BOOL WINAPI CtrlHandler(DWORD)
     return TRUE;
 }
 
-static VOID CALLBACK HubClosed(PVOID, BOOLEAN)
+extern "C" __declspec(dllexport) void HubStopRadio()
 {
     (void)CtrlHandler(0);
 }
@@ -1161,30 +1184,10 @@ struct AirStream {
     }
 };
 
-int main(int argc, char **argv)
+static int RunRadio()
 {
-    if (GetFileType(GetStdHandle(STD_OUTPUT_HANDLE)) == FILE_TYPE_UNKNOWN &&
-        AttachConsole(ATTACH_PARENT_PROCESS)) {
-        FILE *fp = nullptr;
-        freopen_s(&fp, "CONOUT$", "w", stdout);
-        freopen_s(&fp, "CONOUT$", "w", stderr);
-    }
-
     uint64_t targetAddr = 0;
     bool runOnce = false;
-    for (int i = 1; i < argc; ++i) {
-        if (std::strcmp(argv[i], "--address") == 0 && i + 1 < argc) {
-            targetAddr = ParseMac(argv[++i]);
-        } else if (std::strcmp(argv[i], "--log") == 0 && i + 1 < argc) {
-            g_logHandle = CreateFileA(argv[++i], FILE_APPEND_DATA, FILE_SHARE_READ,
-                                      nullptr, OPEN_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
-        } else if (std::strcmp(argv[i], "--once") == 0) {
-            runOnce = true;
-        } else if (std::strcmp(argv[i], "--legacy-keyhook") == 0) {
-            g_enableLegacyKeyHook = true;
-        }
-    }
-
     HANDLE hMutex = CreateMutexW(nullptr, TRUE, L"Local\\UkePenProRadio");
     if (hMutex != nullptr && GetLastError() == ERROR_ALREADY_EXISTS) {
         CloseHandle(hMutex);
@@ -1196,8 +1199,7 @@ int main(int argc, char **argv)
     HANDLE hEvtPreview  = CreateEventW(nullptr, FALSE, FALSE, L"Local\\UkePenHapticPreview");
 
     AirStream air;
-    SetConsoleCtrlHandler(CtrlHandler, TRUE);
-    auto parentWatch = UkeHubWatchParent(HubClosed);
+
     winrt::init_apartment(winrt::apartment_type::multi_threaded);
     LoadPenSettings();
 
@@ -1405,7 +1407,6 @@ int main(int argc, char **argv)
         Sleep(2000);
     }
 
-    UkeHubCloseParentWatch(&parentWatch);
     HANDLE hPen = g_hapticPenDev.load();
     if (hPen != INVALID_HANDLE_VALUE) {
         CancelIoEx(hPen, nullptr);
@@ -1428,4 +1429,10 @@ int main(int argc, char **argv)
         g_logHandle = INVALID_HANDLE_VALUE;
     }
     return 0;
+}
+
+extern "C" __declspec(dllexport) int HubRunRadio() noexcept
+{
+    try { return RunRadio(); }
+    catch (...) { return 1; }
 }
