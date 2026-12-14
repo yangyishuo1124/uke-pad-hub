@@ -15,6 +15,7 @@ public sealed partial class MainWindow
     private int generation;
     private uint pressed;
     private long pressedAt;
+    private string mouseGesture = "";
     private string idleMessage = "";
 
     [StructLayout(LayoutKind.Explicit, Size = 40)]
@@ -74,7 +75,7 @@ public sealed partial class MainWindow
             if (!ok || !airWanted.WaitOne(0)) throw new InvalidOperationException("请确认 M80p 已连接并且笔助手正在运行。");
             PenButtonDriver.Apply(pointerMap);
             airGate = new EventWaitHandle(true,EventResetMode.ManualReset,@"Global\UkeM80pAirStreamV1");
-            SetMouseStatus("体感鼠标已开启 · 书写键左键，截屏键右键，单击焦点键退出");
+            SetMouseStatus($"体感鼠标已开启 · 书写键左键，截屏键右键，{mouseGesture}退出");
         }
         catch
         {
@@ -96,7 +97,7 @@ public sealed partial class MainWindow
 
     private async Task DispatchButton(int id)
     {
-        if (id == 1) Activate();
+        if (id == 1) ShowConsole();
         else if (id == 2) await ToggleMouse();
         else if (airGate != null && id is >= 3 and <= 6)
             MouseButton(id < 5 ? 2u : 8u, id is 3 or 5);

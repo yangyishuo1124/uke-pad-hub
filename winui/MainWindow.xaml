@@ -21,7 +21,11 @@
                 <NavigationViewItem Content="键盘快捷键" Tag="keyboard" ><NavigationViewItem.Icon><FontIcon Glyph="&#xE765;" /></NavigationViewItem.Icon></NavigationViewItem>
                 <NavigationViewItem Content="设备状态" Tag="diagnostics" ><NavigationViewItem.Icon><FontIcon Glyph="&#xE9D9;" /></NavigationViewItem.Icon></NavigationViewItem>
                 <NavigationViewItem Content="红外" Tag="ir" ><NavigationViewItem.Icon><FontIcon Glyph="&#xE957;" /></NavigationViewItem.Icon></NavigationViewItem>
+                <NavigationViewItem Content="高级" Tag="advanced"><NavigationViewItem.Icon><FontIcon Glyph="&#xE713;" /></NavigationViewItem.Icon></NavigationViewItem>
             </NavigationView.MenuItems>
+            <NavigationView.PaneFooter>
+                <Button Content="完全退出" Click="QuitHub" Margin="8,0,8,12" ToolTipService.ToolTip="停止体感鼠标并退出控制台和笔助手" />
+            </NavigationView.PaneFooter>
             <ScrollViewer x:Name="PageScroll" HorizontalScrollMode="Disabled" VerticalScrollBarVisibility="Auto">
                 <StackPanel MaxWidth="850" Padding="28,24,28,36" Spacing="16" HorizontalAlignment="Stretch">
                     <TextBlock x:Name="PageTitle" Text="电池与充电" Style="{StaticResource TitleTextBlockStyle}" />
@@ -71,11 +75,6 @@
                                 </ComboBox>
                                 <TextBlock x:Name="PenProfileHint" Text="连接手写笔或手动选择型号。" TextWrapping="Wrap" />
                                 <StackPanel x:Name="PenSettings" Spacing="14" Visibility="Collapsed">
-                                    <StackPanel x:Name="AirPanel" Spacing="4" Visibility="Collapsed">
-                                        <ToggleSwitch x:Name="AirToggle" Header="体感鼠标" />
-                                        <TextBlock Text="保存后，单击焦点键进入或退出鼠标模式。书写键为左键，截屏键为右键。控制台需保持运行。" TextWrapping="Wrap" />
-                                        <TextBlock Text="启用时焦点键专用于切换模式。关闭此开关并保存可恢复焦点键设置。" TextWrapping="Wrap" Opacity="0.75" />
-                                    </StackPanel>
                                     <TextBlock x:Name="DriverState" TextWrapping="Wrap" />
                                     <ToggleSwitch x:Name="PenMapping" Header="手写笔快捷动作" />
                                     <StackPanel x:Name="ProSettings" Spacing="10" Visibility="Collapsed">
@@ -90,6 +89,19 @@
                                     </StackPanel>
                                     <StackPanel x:Name="PenActions" Spacing="10" />
                                     <Button Content="保存手写笔设置" Style="{StaticResource AccentButtonStyle}" Click="SavePen" />
+                                </StackPanel>
+                            </StackPanel>
+                        </Border>
+                    </StackPanel>
+                    <StackPanel x:Name="AdvancedPage" Spacing="12" Visibility="Collapsed">
+                        <Border Style="{StaticResource Card}">
+                            <StackPanel Spacing="16">
+                                <TextBlock Text="手势计时" Style="{StaticResource SubtitleTextBlockStyle}"/>
+                                <TextBlock Text="适用于焦点触控笔 M80p。仅在按键配置了双击动作时，单击才会等待双击间隔结束。" TextWrapping="Wrap"/>
+                                <StackPanel x:Name="TimingFields" Spacing="18"/>
+                                <StackPanel Orientation="Horizontal" Spacing="12">
+                                    <Button Content="保存计时设置" Click="SaveTiming" Style="{StaticResource AccentButtonStyle}" />
+                                    <Button Content="恢复默认值" Click="ResetTiming" />
                                 </StackPanel>
                             </StackPanel>
                         </Border>

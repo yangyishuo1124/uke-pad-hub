@@ -45,10 +45,19 @@ public sealed partial class MainWindow : Window
         KeyboardEnabled.IsOn = keyboard.Enabled;
         ShowRules();
         LoadPenSettings();
+        CreateTimingEditors();
         if (enablePenHelpers) StartButtons();
         Navigation.SelectedItem = BatteryItem;
         initialized = true;
         if (enableKeyboard) keyboard.Start();
+        AppWindow.Closing += (_, args) =>
+        {
+            if (!quitRequested && enablePenHelpers && airEnabled)
+            {
+                args.Cancel = true;
+                AppWindow.Hide();
+            }
+        };
         Closed += (_, _) =>
         {
             shutdown.Cancel();
@@ -57,6 +66,23 @@ public sealed partial class MainWindow : Window
             keyboard.Dispose();
         };
         _ = PollAsync();
+    }
+
+    private bool quitRequested;
+
+    private void QuitHub(object sender, RoutedEventArgs e)
+    {
+        quitRequested = true;
+        Close();
+    }
+
+    internal void ShowConsole()
+    {
+        if (shutdown.IsCancellationRequested) return;
+        AppWindow.Show();
+        if (AppWindow.Presenter is OverlappedPresenter { State: OverlappedPresenterState.Minimized } p)
+            p.Restore();
+        Activate();
     }
 
     private async Task PollAsync()
@@ -105,7 +131,7 @@ public sealed partial class MainWindow : Window
         catch (Exception e) { if (!token.IsCancellationRequested) Report("无法读取设备状态", e.Message, false); }
     }
 
-    private int VisibleInterval() => AppWindow.Presenter is Microsoft.UI.Windowing.OverlappedPresenter
+    private int VisibleInterval() => !AppWindow.IsVisible ? 1000 : AppWindow.Presenter is Microsoft.UI.Windowing.OverlappedPresenter
         { State: Microsoft.UI.Windowing.OverlappedPresenterState.Minimized } ? 3000 : activePage == "pen" ? 350 : 850;
 
     private async Task ReadFocusBatteryAsync()
@@ -134,6 +160,7 @@ public sealed partial class MainWindow : Window
         KeyboardPage.Visibility = Show(tag == "keyboard");
         DiagnosticsPage.Visibility = Show(tag == "diagnostics");
         IrPage.Visibility = Show(tag == "ir");
+        AdvancedPage.Visibility = Show(tag == "advanced");
         Feedback.IsOpen = false;
         PageScroll.ChangeView(null, 0, null, true);
     }
@@ -352,7 +379,7 @@ public sealed partial class MainWindow : Window
         ProSettings.Visibility = Show(model == 2);
         PenProfileHint.Text = model == 0 ? "连接手写笔或手动选择型号。" :
             data.PenConnected != 0 && model == data.PenKind ? "正在编辑已连接手写笔的设置。" : "可先保存设置，连接对应型号后应用。";
-        AirPanel.Visibility = DriverState.Visibility = Show(model == 1);
+        DriverState.Visibility = Show(model == 1);
         if (displayedPen == model) return;
         displayedPen = model;
         PenActions.Children.Clear();
